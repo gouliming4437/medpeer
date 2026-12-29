@@ -1,94 +1,67 @@
-# Journal Metrics & PubPeer
+# MedPeer · Journal Metrics & PubPeer
 
-A small Chrome (Manifest V3) extension for PubMed that:
+MedPeer adds journal metrics and a PubPeer link to PubMed search results and article pages in Chrome. It matches journals locally against **21,269 manually compiled records**. You can draft a comment while reading a paper and review it on PubPeer before posting.
 
-- shows **journal impact factor**, **JCR quartile (Q1–Q4)**, and **CAS block (C1–C4)** on PubMed search results and article pages;
-- shows a **PubPeer** link for each article, with an optional configurable PubPeer lookup endpoint that displays comment counts;
-- provides a **comment draft** flow: write a draft on PubMed, open PubPeer, and insert the draft into PubPeer's comment box (nothing is posted automatically; the user reviews and clicks PubPeer's own Post button).
+<img src="docs/pubpeer-states.png" width="704" alt="The same example article with four PubPeer states. A teal speech bubble marks three comments. A plain blue zero marks no comments. Unknown counts and disabled lookup have separate labels.">
 
-The project maintainer compiled the journal records in `data-src/journals.csv` manually. The extension matches journals locally using a JSON file built from that CSV. Journal metric lookups send no data to a server.
+## Install in Chrome
 
-## Project layout
+1. [Download the repository ZIP](https://github.com/gouliming4437/medpeer/archive/refs/heads/main.zip) and extract it, or clone the repository.
+2. Open `chrome://extensions` and enable **Developer mode**.
+3. Click **Load unpacked** and select the **`extension/`** folder inside the project.
+4. Open or refresh a [PubMed search](https://pubmed.ncbi.nlm.nih.gov/?term=oral+cancer).
 
+The repository includes the built data and icons. You can use the extension without installing Node.js.
+
+## Reading a citation
+
+Use the extension popup to show or hide impact factor (IF), Journal Citation Reports quartile (JCR Q1–Q4), and Chinese Academy of Sciences block (CAS C1–C4). Hover over a metric to see the matched journal and data year.
+
+| PubPeer display | Meaning |
+| --- | --- |
+| **PubPeer · 3** with a teal speech bubble | The lookup returned three comments. Open the discussion directly if its URL is available. |
+| **PubPeer · 0** | The lookup returned an explicit zero for this paper. |
+| **PubPeer unavailable** | The request failed or the response contained no usable count for this paper. |
+| **PubPeer ↗** | Lookup is off. Search links work without a key. |
+
+The link falls back to a PubPeer search using the DOI or, if absent, the PMID. The speech bubble indicates discussion activity. It makes no judgment about the paper.
+
+### Optional comment counts
+
+Search links are the default. To enable counts, expand **Optional comment counts** in the popup and save your own PubPeer endpoint URL, such as `https://pubpeer.com/v3/publications?devkey=YOUR_KEY`. No key is bundled. Select **Use search only** to remove the saved endpoint and turn off lookup.
+
+## Drafting a comment
+
+1. Click **Draft** beside the paper. **Close** or **Escape** keeps the text available under **Resume** on that page until reload. **Discard** removes it.
+2. Choose **Open PubPeer**. If the new tab opens search results, open the matching paper in that same tab.
+3. Log in if necessary and open one empty comment editor. Click **Insert into comment box**. If MedPeer cannot verify the paper or the editor already contains text, use **Copy draft** and paste it manually.
+4. Review the text and click PubPeer’s own **Post** button when ready. MedPeer never submits the comment.
+
+## Data and privacy
+
+- The maintainer prepared [the source CSV](data-src/journals.csv) manually. The build converts it to local JSON. Journal matching sends no data to a server.
+- Display preferences and the optional endpoint URL, including its key, stay in Chrome’s local extension storage. With counts enabled, the worker sends batches of PMIDs to `https://pubpeer.com/` with the extension version and browser name. Counts are cached in memory for up to 30 minutes.
+- Opening PubPeer navigates to the discussion or searches by DOI or PMID. Pending draft transfers use extension session storage for the destination tab. Inserting, dismissing or closing that tab clears the pending draft.
+- The extension runs on `pubmed.ncbi.nlm.nih.gov` and `pubpeer.com`. It has no analytics and stores no PubPeer login credentials.
+
+## Development
+
+Use Node.js 18 or newer. Build and test scripts require no npm dependencies. Packaging also requires the `zip` command.
+
+```sh
+npm run build
+npm test
+npm run package
 ```
-data-src/
-  journals.csv        # editable source dataset (journal, abbrev, issn, eissn, if, jcr, cas, top)
-  meta.json           # dataVersion, jcrYear, casYear, source
-scripts/
-  build-data.mjs      # CSV + meta -> extension/data/journals.json
-  build-icons.mjs     # generates PNG icons
-  package.mjs         # zips extension/ into dist/
-extension/            # unpacked Chrome extension (load this folder in Chrome)
-  manifest.json
-  background.js
-  popup.html / popup.css / popup.js
-  src/matcher.js
-  src/pubmed.js
-  src/pubpeer.js
-  src/content.css
-  data/journals.json  # generated; do not edit by hand
-  icons/
-tests/
-  matcher.test.mjs
-```
 
-## Build and test
+The package is written to `dist/journal-metrics-pubpeer-<version>.zip`. Tests use local fixtures for PubPeer and require no account or network access.
 
-No npm dependencies are required (Node 18+).
+### Updating journal data
 
-```bash
-npm run build      # build icons and data
-npm test           # validate data + matcher
-npm run package    # create dist/journal-metrics-pubpeer-<version>.zip
-```
-
-## Load in Chrome
-
-1. Open `chrome://extensions`.
-2. Enable **Developer mode**.
-3. Click **Load unpacked** and select the `extension/` folder.
-4. Visit `https://pubmed.ncbi.nlm.nih.gov/` and search for articles.
-
-## Updating journal data
-
-1. Edit `data-src/journals.csv` (columns: `journal,abbrev,issn,eissn,if,jcr,cas,top`).
-   - `abbrev` should be the PubMed journal abbreviation (e.g. `Nat Rev Mol Cell Biol`).
-   - `jcr` is `Q1`–`Q4` or `NA`.
-   - `cas` is `C1`–`C4` or `NA` (legacy `B1`–`B4` is auto-converted to `C1`–`C4` during build).
-   - `top` is `1`, `0`, or `NA`.
-2. Update `data-src/meta.json` (`dataVersion`, `jcrYear`, `casYear`).
-3. Run `npm run build` and `npm test`.
-4. Bump `version` in `extension/manifest.json` and `package.json`, then run `npm run package` and publish the new zip to the Chrome Web Store.
-
-Users receive the updated data when they receive the extension update.
-
-## PubPeer options
-
-Open the extension popup:
-
-- Toggle display of IF / JCR / CAS.
-- Optionally enter a PubPeer v3 endpoint URL (for example `https://pubpeer.com/v3/publications?devkey=YOUR_KEY`). The endpoint must be `https://pubpeer.com/...`.
-  - Blank (default): each article shows a plain **PubPeer** link that opens PubPeer search for the article's DOI (or PMID).
-  - Configured: the background worker sends the batch `POST` request to the endpoint and shows comment counts when available, falling back to search links on errors.
-- The popup also shows the bundled data version and years.
-
-## One-click comment flow
-
-1. Click **Comment** next to a PubMed result.
-2. Write a draft and click **Open PubPeer**.
-3. PubPeer opens in a new tab (publication page if known, otherwise search).
-4. A draft panel appears on pubpeer.com. Log in if needed, open the comment form, and click **Insert into comment box**.
-5. Review the inserted text and click PubPeer's own **Post** button.
-
-The extension never auto-submits a comment and never stores PubPeer credentials.
-
-## Permissions and privacy
-
-- `storage`: save display options and the pending comment draft locally.
-- Content scripts: `https://pubmed.ncbi.nlm.nih.gov/*` and `https://pubpeer.com/*`.
-- Host permission: `https://pubpeer.com/*` for the optional background lookup request.
-- No analytics, no remote code, no collection of personal data.
+1. Edit `data-src/journals.csv`. Keep the columns `journal,abbrev,issn,eissn,if,jcr,cas,top`. Use PubMed abbreviations, JCR values Q1–Q4, CAS values C1–C4, and `NA` for missing metrics. Legacy B1–B4 values are converted to C1–C4.
+2. Update the version and years in `data-src/meta.json`. Run `npm run build` to regenerate `extension/data/journals.json` and the compact popup summary in `extension/data/meta.json`.
+3. Update the extension version in both `extension/manifest.json` and `package.json`. Run the tests and package the extension. Commit the updated source and generated files together.
 
 ## License
 
-MIT — see `LICENSE` and `THIRD-PARTY-NOTICES.md`.
+The extension code is distributed under the [MIT license](LICENSE). See [third-party notices](THIRD-PARTY-NOTICES.md) for software acknowledgments and journal data information.

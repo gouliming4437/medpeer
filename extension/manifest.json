@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Journal Metrics & PubPeer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Show journal impact factor, JCR quartile and CAS block on PubMed, with PubPeer links and comment drafting.",
   "icons": {
     "16": "icons/icon16.png",
