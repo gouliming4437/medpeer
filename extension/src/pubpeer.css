@@ -1,0 +1,54 @@
+#jm-pp-draft-panel {
+  position: fixed;
+  z-index: 2147483646;
+  bottom: 16px;
+  right: 16px;
+  width: min(370px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 15px;
+  border: 1px solid #c7d5dc;
+  border-radius: 10px;
+  box-shadow: 0 10px 28px #10264425;
+  background: #fff;
+  color: #182d3d;
+  text-align: left;
+  font: 13px/1.45 "Helvetica Neue", -apple-system, "Segoe UI", sans-serif;
+  overflow-wrap: anywhere;
+}
+#jm-pp-draft-panel strong { display: block; font-size: 14px; }
+#jm-pp-draft-panel p { color: #516576; font: inherit; margin: 6px 0 10px; }
+#jm-pp-draft-panel pre {
+  max-height: 120px;
+  overflow: auto;
+  margin: 0 0 10px;
+  padding: 9px;
+  background: #f1f5f6;
+  color: inherit;
+  font: inherit;
+  white-space: pre-wrap;
+  border-radius: 4px;
+}
+#jm-pp-draft-panel pre:empty { display: none; }
+#jm-pp-draft-panel textarea { width: 100%; min-height: 90px; box-sizing: border-box; }
+#jm-pp-draft-panel div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#jm-pp-draft-panel button {
+  appearance: none;
+  box-shadow: none;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 7px 8px;
+  background: white;
+  color: #14588b;
+  border: 1px solid #c6d3da;
+  border-radius: 5px;
+  text-transform: none;
+  font: 600 12px/1.35 "Helvetica Neue", -apple-system, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+#jm-pp-draft-panel button.jm-dismiss { border-color: transparent; padding-inline: 0; margin-right: auto; }
+#jm-pp-draft-panel button.jm-insert { background: #14588b; color: white; border-color: #14588b; }
+#jm-pp-draft-panel button:hover { text-decoration: underline; }
+#jm-pp-draft-panel button:focus-visible { outline: 2px solid #1479ad; outline-offset: 2px; }

@@ -345,7 +345,7 @@
     textarea.setAttribute("aria-describedby", "jm-draft-help");
     const note = document.createElement("p");
     note.id = "jm-draft-help";
-    note.textContent = "Close keeps this draft on this page until you reload. You review and post on PubPeer.";
+    note.textContent = "Close keeps the draft here until you reload. Open PubPeer to review and post it yourself.";
     const error = document.createElement("p");
     error.setAttribute("role", "alert");
     textarea.addEventListener("input", () => { error.textContent = ""; });
@@ -365,6 +365,7 @@
     const open = action("Open PubPeer", "jm-primary");
     discard.onclick = () => dialog.close("discard");
     close.onclick = () => dialog.close();
+    dialog.oncancel = (event) => { if (open.disabled) event.preventDefault(); };
 
     open.onclick = async () => {
       const text = textarea.value.trim();
@@ -374,20 +375,21 @@
         return;
       }
       const targetUrl = item.discussionUrl || searchUrlFor(item);
-      open.disabled = true;
+      discard.disabled = close.disabled = open.disabled = textarea.readOnly = true;
       try {
-        await chrome.storage.local.set({
-          ppDraft: {
+        const response = await chrome.runtime.sendMessage({
+          type: "pubpeer:open-draft",
+          draft: {
             pmid: item.pmid, doi: item.doi, title: item.title,
             journal: item.abbrev || item.name, text, targetUrl, createdAt: Date.now(),
           },
         });
-        window.open(targetUrl, "_blank", "noopener,noreferrer");
+        if (!response?.ok) throw new Error("Draft handoff failed");
         dialog.close("sent");
       } catch {
         error.textContent = "Couldn’t open the draft. Your text is still here.";
       } finally {
-        open.disabled = false;
+        discard.disabled = close.disabled = open.disabled = textarea.readOnly = false;
       }
     };
 

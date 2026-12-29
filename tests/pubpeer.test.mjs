@@ -11,7 +11,9 @@ const record = (count) => ({ id: item.pmid, total_comments: count, url: discussi
 // Exercise the extension's actual message listener. Replace only Chrome and the network.
 function worker() {
   let url = endpoint;
-  let listener;
+  let listener, closeTab;
+  const session = {};
+  const opened = [];
   const listeners = [];
   const requests = [];
   const responses = [];
@@ -22,7 +24,17 @@ function worker() {
         getManifest: () => ({ version: "1" }),
         onMessage: { addListener: (fn) => { listener = fn; } },
       },
+      tabs: {
+        onRemoved: { addListener: fn => { closeTab = fn; } },
+        create: async () => ({ id: 10 + opened.length }),
+        update: async (id, options) => opened.push({ id, ...options }),
+      },
       storage: {
+        session: {
+          get: async key => ({ [key]: session[key] }),
+          set: async values => Object.assign(session, values),
+          remove: async key => { delete session[key]; },
+        },
         local: { get: async () => ({ pubpeerEndpoint: url }) },
         onChanged: { addListener: (fn) => listeners.push(fn) },
       },
@@ -41,7 +53,13 @@ function worker() {
   env.importScripts = load;
   load("background.js");
   return {
-    requests, responses,
+    requests, responses, opened,
+    closeTab: id => closeTab(id),
+    request(message, sender) {
+      return new Promise(resolve => {
+        if (!listener(message, sender, resolve)) resolve(undefined);
+      });
+    },
     configure(value) {
       const oldValue = url;
       url = value;
@@ -135,4 +153,32 @@ test("only the supported HTTPS origin is eligible for PubPeer lookups", async ()
     assert.equal((await w.lookup()).ok, false);
     assert.equal(w.requests.length, 0);
   }
+});
+
+test("opening a draft is restricted to a PubMed content script", async () => {
+  const w = worker();
+  const reply = await w.request({ type: "pubpeer:open-draft", draft: { pmid: "10001", text: "A" } },
+    { tab: { id: 1 }, url: "https://pubpeer.com/search" });
+  assert.equal(reply?.ok, false);
+});
+
+test("only the destination tab can fetch or clear its pending draft", async () => {
+  const w = worker();
+  const from = { tab: { id: 1 }, url: "https://pubmed.ncbi.nlm.nih.gov/10001/" };
+  const to = (id) => ({ tab: { id }, url: "https://pubpeer.com/search" });
+  const open = (text) => w.request({ type: "pubpeer:open-draft",
+    draft: { pmid: "10001", doi: "10.1000/sample", targetUrl: "https://example.org", text } }, from);
+  const load = (id) => w.request({ type: "pubpeer:get-draft" }, to(id));
+  assert.ok((await open("one")).ok);
+  assert.ok((await open("two")).ok);
+  assert.equal(w.opened[0].url, "https://pubpeer.com/search?q=10.1000%2Fsample");
+  const [first, second] = w.opened.map(tab => tab.id);
+  assert.equal((await load(first)).draft.text, "one");
+  assert.equal((await load(second)).draft.text, "two");
+  assert.ok(!(await load(99)).draft);
+  await w.request({ type: "pubpeer:clear-draft" }, to(second));
+  assert.ok(!(await load(second)).draft);
+  assert.equal((await load(first)).draft.text, "one");
+  await w.closeTab(first);
+  assert.ok(!(await load(first)).draft);
 });

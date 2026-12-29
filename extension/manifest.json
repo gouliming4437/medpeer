@@ -49,7 +49,10 @@
       "js": [
         "src/pubpeer.js"
       ],
-      "run_at": "document_idle"
+      "run_at": "document_idle",
+      "css": [
+        "src/pubpeer.css"
+      ]
     }
   ],
   "web_accessible_resources": [

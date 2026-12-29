@@ -96,10 +96,58 @@ async function lookupPubPeer(items) {
   return { ok: true, results };
 }
 
+// Record the draft before navigation. Only the new tab can retrieve its own draft.
+const draftKey = tabId => "pubpeer:draft:" + tabId;
+
+async function openDraft(draft, sender) {
+  if (new URL(sender.url).origin !== "https://pubmed.ncbi.nlm.nih.gov" ||
+      !/^\d+$/.test(draft?.pmid) || !draft.text?.trim()) return { ok: false };
+
+  const direct = MedPeerSettings.isPubPeerUrl(draft.targetUrl) &&
+    new URL(draft.targetUrl).pathname.startsWith("/publications/");
+  const url = direct ? draft.targetUrl :
+    "https://pubpeer.com/search?q=" + encodeURIComponent(draft.doi || draft.pmid);
+  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
+  const key = draftKey(tab.id);
+  try {
+    await chrome.storage.session.set({ [key]: { ...draft, targetUrl: url } });
+    await chrome.tabs.update(tab.id, { url, active: true });
+    return { ok: true };
+  } catch {
+    await chrome.storage.session.remove(key);
+    await chrome.tabs.remove(tab.id).catch(() => {});
+    return { ok: false };
+  }
+}
+
+async function tabDraft(sender, clear) {
+  if (!sender.tab || !MedPeerSettings.isPubPeerUrl(sender.url)) return { ok: false };
+  const key = draftKey(sender.tab.id);
+  if (clear) {
+    await chrome.storage.session.remove(key);
+    return { ok: true };
+  }
+  return { ok: true, draft: (await chrome.storage.session.get(key))[key] };
+}
+
+chrome.tabs.onRemoved.addListener(tabId => chrome.storage.session.remove(draftKey(tabId)));
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type !== "pubpeer:lookup") return false;
-  lookupPubPeer(Array.isArray(message.items) ? message.items : [])
-    .then(sendResponse)
-    .catch(() => sendResponse({ ok: false, error: "lookup-failed" }));
+  let result;
+  switch (message?.type) {
+    case "pubpeer:lookup":
+      result = lookupPubPeer(Array.isArray(message.items) ? message.items : []);
+      break;
+    case "pubpeer:open-draft":
+      result = openDraft(message.draft, sender);
+      break;
+    case "pubpeer:get-draft":
+    case "pubpeer:clear-draft":
+      result = tabDraft(sender, message.type === "pubpeer:clear-draft");
+      break;
+    default:
+      return false;
+  }
+  result.then(sendResponse).catch(() => sendResponse({ ok: false }));
   return true;
 });
