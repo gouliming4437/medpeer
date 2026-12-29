@@ -1,81 +1,59 @@
-/* Popup: display options, optional PubPeer endpoint, bundled data info. */
-(function () {
+/* Settings are local. The popup never tests an endpoint by sending article data. */
+(async function () {
   "use strict";
+  const { defaults, isPubPeerUrl } = MedPeerSettings;
+  const byId = id => document.getElementById(id);
+  const input = byId("pubpeerEndpoint");
+  const status = byId("endpointStatus");
+  const stored = await chrome.storage.local.get(defaults);
 
-  const DEFAULTS = {
-    showIF: true,
-    showJCR: true,
-    showCAS: true,
-    pubpeerEndpoint: "",
-  };
+  for (const name of ["showIF", "showJCR", "showCAS"]) {
+    const checkbox = byId(name);
+    checkbox.checked = Boolean(stored[name]);
+    checkbox.onchange = () => chrome.storage.local.set({ [name]: checkbox.checked });
+  }
 
-  const els = {
-    showIF: document.getElementById("showIF"),
-    showJCR: document.getElementById("showJCR"),
-    showCAS: document.getElementById("showCAS"),
-    pubpeerEndpoint: document.getElementById("pubpeerEndpoint"),
-    saveEndpoint: document.getElementById("saveEndpoint"),
-    endpointStatus: document.getElementById("endpointStatus"),
-    dataVersion: document.getElementById("dataVersion"),
-    jcrYear: document.getElementById("jcrYear"),
-    casYear: document.getElementById("casYear"),
-    journalCount: document.getElementById("journalCount"),
-  };
+  function showMode(value) {
+    input.value = value;
+    byId("mode").textContent = !value ? "Search links only" :
+      isPubPeerUrl(value) ? "Comment counts enabled" : "Check your endpoint URL";
+    byId("clearEndpoint").hidden = !value;
+  }
 
-  function isValidEndpoint(value) {
+  function feedback(message, error = false) {
+    status.classList.toggle("error", error);
+    status.textContent = message;
+  }
+
+  async function save(value) {
+    if (value && !isPubPeerUrl(value)) {
+      feedback("Enter a URL starting with https://pubpeer.com/", true);
+      input.focus();
+      return;
+    }
     try {
-      const url = new URL(value);
-      return (
-        url.protocol === "https:" &&
-        (url.hostname === "pubpeer.com" ||
-          url.hostname.endsWith(".pubpeer.com"))
-      );
+      await chrome.storage.local.set({ pubpeerEndpoint: value });
+      showMode(value);
+      feedback(value ? "Endpoint saved." : "Switched to search links only.");
     } catch {
-      return false;
+      feedback("Couldn’t save the setting. Try again.", true);
     }
   }
 
-  function setStatus(text, isError) {
-    els.endpointStatus.textContent = text;
-    els.endpointStatus.className = isError ? "status error" : "status";
+  showMode(stored.pubpeerEndpoint);
+  input.oninput = () => feedback("");
+  byId("endpointForm").onsubmit = (event) => {
+    event.preventDefault();
+    save(input.value.trim());
+  };
+  byId("clearEndpoint").onclick = () => save("");
+
+  try {
+    const response = await fetch(chrome.runtime.getURL("data/meta.json"));
+    const { journalCount, dataVersion, jcrYear, casYear } = await response.json();
+    byId("dataVersion").textContent = `${journalCount.toLocaleString("en-US")} journals · v${dataVersion}`;
+    byId("years").textContent = `JCR ${jcrYear ?? "—"} · CAS ${casYear ?? "—"} · Stored locally`;
+  } catch {
+    byId("dataVersion").textContent = "Journal data info unavailable";
   }
-
-  async function init() {
-    const stored = await chrome.storage.local.get(DEFAULTS);
-    els.showIF.checked = Boolean(stored.showIF);
-    els.showJCR.checked = Boolean(stored.showJCR);
-    els.showCAS.checked = Boolean(stored.showCAS);
-    els.pubpeerEndpoint.value = stored.pubpeerEndpoint || "";
-
-    for (const key of ["showIF", "showJCR", "showCAS"]) {
-      els[key].addEventListener("change", () => {
-        chrome.storage.local.set({ [key]: els[key].checked });
-      });
-    }
-
-    els.saveEndpoint.addEventListener("click", () => {
-      const value = els.pubpeerEndpoint.value.trim();
-      if (value && !isValidEndpoint(value)) {
-        setStatus("Endpoint must start with https://pubpeer.com/", true);
-        return;
-      }
-      chrome.storage.local.set({ pubpeerEndpoint: value }, () => {
-        setStatus(value ? "Endpoint saved." : "Using PubPeer search links.", false);
-      });
-    });
-
-    try {
-      const response = await fetch(chrome.runtime.getURL("data/journals.json"));
-      const payload = await response.json();
-      const meta = payload.meta || {};
-      els.dataVersion.textContent = meta.dataVersion || "—";
-      els.jcrYear.textContent = meta.jcrYear ?? "—";
-      els.casYear.textContent = meta.casYear ?? "—";
-      els.journalCount.textContent = meta.journalCount ?? (payload.journals || []).length;
-    } catch (err) {
-      els.dataVersion.textContent = "Unavailable";
-    }
-  }
-
-  init();
 })();

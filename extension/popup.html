@@ -8,70 +8,42 @@
   </head>
   <body>
     <header>
-      <h1>Journal Metrics &amp; PubPeer</h1>
-      <p>Shown on PubMed search results and article pages.</p>
+      <h1><img src="icons/icon48.png" width="22" height="22" alt="" />Journal Metrics &amp; PubPeer</h1>
+      <p>Applies to PubMed results and article pages.</p>
     </header>
 
-    <section>
-      <h2>Display</h2>
-      <label class="toggle">
-        <input type="checkbox" id="showIF" />
-        <span>Show impact factor</span>
-      </label>
-      <label class="toggle">
-        <input type="checkbox" id="showJCR" />
-        <span>Show JCR quartile</span>
-      </label>
-      <label class="toggle">
-        <input type="checkbox" id="showCAS" />
-        <span>Show CAS block (C1–C4)</span>
-      </label>
+    <section class="toggles">
+      <h2>Show on PubMed</h2>
+      <label>Impact factor <input type="checkbox" id="showIF" /></label>
+      <label>JCR quartile <input type="checkbox" id="showJCR" /></label>
+      <label>CAS block <input type="checkbox" id="showCAS" /></label>
     </section>
 
     <section>
-      <h2>PubPeer lookup (optional)</h2>
-      <label class="field-label" for="pubpeerEndpoint">
-        PubPeer v3 endpoint URL
-      </label>
-      <input
-        type="url"
-        id="pubpeerEndpoint"
-        placeholder="https://pubpeer.com/v3/publications?devkey=YOUR_KEY"
-        spellcheck="false"
-      />
-      <p class="hint">
-        Leave blank to show plain PubPeer search links. If you have a PubPeer
-        API key, enter the full endpoint URL; comment counts will then be
-        requested from pubpeer.com.
-      </p>
-      <div class="save-row">
-        <button type="button" id="saveEndpoint">Save endpoint</button>
-        <span id="endpointStatus" class="status"></span>
-      </div>
-    </section>
-
-    <section>
-      <h2>Journal data</h2>
-      <dl class="data-info">
-        <dt>Data version</dt>
-        <dd id="dataVersion">—</dd>
-        <dt>JCR year</dt>
-        <dd id="jcrYear">—</dd>
-        <dt>CAS year</dt>
-        <dd id="casYear">—</dd>
-        <dt>Journals</dt>
-        <dd id="journalCount">—</dd>
-      </dl>
-      <p class="hint">
-        Data is bundled with the extension and updated when the extension is
-        updated.
-      </p>
+      <h2>PubPeer</h2>
+      <p id="mode">Search links only</p>
+      <details>
+        <summary>Optional comment counts</summary>
+        <p>Enabling counts sends article PMIDs to PubPeer. Journal matching stays on this device.</p>
+        <form id="endpointForm">
+          <label for="pubpeerEndpoint">PubPeer endpoint URL</label>
+          <input type="url" id="pubpeerEndpoint" autocomplete="off" spellcheck="false"
+                 placeholder="https://pubpeer.com/v3/publications" aria-describedby="hint" />
+          <p id="hint">Enter the full URL with your key, or leave it blank for search links only.</p>
+          <div class="buttons">
+            <button type="submit" id="saveEndpoint">Save</button>
+            <button type="button" id="clearEndpoint">Use search only</button>
+          </div>
+          <p id="endpointStatus" role="status"></p>
+        </form>
+      </details>
     </section>
 
     <footer>
-      <span>MIT License · Based on ideas from EasyPubMed</span>
+      <strong id="dataVersion">Journal data</strong>
+      <p id="years"></p>
     </footer>
-
+    <script src="src/settings.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

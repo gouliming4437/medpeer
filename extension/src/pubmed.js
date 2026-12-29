@@ -2,14 +2,7 @@
 (function () {
   "use strict";
 
-  const DEFAULTS = {
-    showIF: true,
-    showJCR: true,
-    showCAS: true,
-    pubpeerEndpoint: "",
-  };
-  const PEER_TTL_MS = 30 * 60 * 1000;
-  const PEER_ERR_TTL_MS = 2 * 60 * 1000;
+  const DEFAULTS = MedPeerSettings.defaults;
   const INLINE_ROW_CLASS = "jm-row";
 
   let options = { ...DEFAULTS };
@@ -17,10 +10,8 @@
   let dataMeta = null;
   let scanTimer = null;
   let peerTimer = null;
-  const peerCache = new Map(); // pmid -> { ts, count, url, users, error }
-  const peerQueue = new Map(); // pmid -> { pmid, doi }
-  const peerInFlight = new Set();
-  let modalState = null;
+  const peerQueue = new Map();
+  let endpointGeneration = 0;
 
   function textOf(el) {
     return el && el.textContent ? el.textContent.trim() : "";
@@ -34,7 +25,7 @@
   function cleanDoi(raw) {
     return String(raw || "")
       .trim()
-      .replace(/[.,;)\]]+$/, "");
+      .replace(/[.,;]+$/, "");
   }
 
   function searchUrlFor(item) {
@@ -65,8 +56,8 @@
 
       const pmidText = textOf(article.querySelector(".docsum-pmid"));
       const pmidMatch =
-        pmidText.match(/\d{5,}/) ||
-        String(article.getAttribute("data-article-id") || "").match(/\d{5,}/);
+        pmidText.match(/\d+/) ||
+        String(article.getAttribute("data-article-id") || "").match(/\d+/);
       if (!pmidMatch) continue;
       const pmid = pmidMatch[0];
 
@@ -118,7 +109,7 @@
     const name =
       metaContent("citation_journal_title") ||
       textOf(document.querySelector("#full-view-journal-trigger"));
-    const doi = cleanDoi(metaContent("citation_doi"));
+    const doi = metaContent("citation_doi");
 
     const anchor =
       document.querySelector(".article-citation") ||
@@ -139,200 +130,143 @@
     };
   }
 
-  function chip(text, className, title) {
-    const span = document.createElement("span");
-    span.className = `jm-chip ${className}`;
-    span.textContent = text;
-    if (title) span.title = title;
-    return span;
+  const rows = new WeakMap();
+  const drafts = new Map();
+
+  function icon(path) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 20 20");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    const shape = document.createElementNS(svg.namespaceURI, "path");
+    shape.setAttribute("d", path);
+    svg.appendChild(shape);
+    return svg;
+  }
+
+  function renderMetrics(row, metrics) {
+    row.querySelector(".jm-metrics, .jm-missing")?.remove();
+    if (!options.showIF && !options.showJCR && !options.showCAS) return;
+    const group = document.createElement("span");
+    if (metrics?.found) {
+      group.className = "jm-metrics";
+      const add = (label, value, description, year) => {
+        const chip = document.createElement("span");
+        chip.className = "jm-chip jm-" + label.toLowerCase();
+        chip.title = [metrics.journal, description, year].filter(Boolean).join(" · ");
+        const number = document.createElement("strong");
+        number.textContent = value && value !== "NA" ? value : "—";
+        chip.append(label + " ", number);
+        group.appendChild(chip);
+      };
+      if (options.showIF) add("IF", metrics.impactFactor, "Impact factor", dataMeta?.jcrYear);
+      if (options.showJCR) add("JCR", metrics.jcr, "JCR quartile", dataMeta?.jcrYear);
+      if (options.showCAS) add("CAS", metrics.cas, "CAS block", dataMeta?.casYear);
+    } else {
+      group.className = "jm-missing";
+      group.textContent = matcher ? "No journal match" : "Metrics unavailable";
+    }
+    row.prepend(group);
+  }
+
+  function renderPeer(item, link, state, result) {
+    const count = result?.count;
+    item.discussionUrl = count > 0 && result.url ? result.url : "";
+    link.href = item.discussionUrl || searchUrlFor(item);
+    link.dataset.state = state;
+    link.className = "jm-peer-link";
+    if (state === "positive" || state === "zero") {
+      link.textContent = `PubPeer · ${count}`;
+      const author = count && result.users ? " by " + result.users : "";
+      link.title = `${count} ${count === 1 ? "comment" : "comments"} on PubPeer${author}`;
+      if (count > 0) {
+        link.classList.add("jm-peer-has");
+        link.prepend(icon("M5 3h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H9l-5 3v-3a3 3 0 0 1-2-3V6a3 3 0 0 1 3-3Z M6 8h8 M6 11h5"));
+      }
+    } else if (state === "loading") {
+      link.textContent = "PubPeer …";
+      link.title = "Checking PubPeer for comments";
+    } else if (state === "unavailable") {
+      link.textContent = "PubPeer ";
+      const detail = document.createElement("span");
+      detail.textContent = "unavailable";
+      link.appendChild(detail);
+      link.title = "Comment count unavailable. Search PubPeer for this article.";
+    } else {
+      link.textContent = "PubPeer ↗";
+      link.title = "Search PubPeer for this article";
+    }
+    link.setAttribute("aria-label", link.title + " · PMID " + item.pmid);
+  }
+
+  // Only the worker caches counts. A page keeps its current links and pending batch.
+  function queuePeer(item, link) {
+    if (!options.pubpeerEndpoint) {
+      renderPeer(item, link, "off");
+      return;
+    }
+    renderPeer(item, link, "loading");
+    peerQueue.set(link, item);
+    if (!peerTimer) peerTimer = setTimeout(flushPeerQueue, 80);
+  }
+
+  async function flushPeerQueue() {
+    peerTimer = null;
+    const generation = endpointGeneration;
+    const batch = [...peerQueue].filter(([link]) => link.isConnected);
+    peerQueue.clear();
+    if (!batch.length) return;
+    const items = batch.map(([, { pmid, doi }]) => ({ pmid, doi }));
+    let response;
+    try {
+      response = await chrome.runtime.sendMessage({ type: "pubpeer:lookup", items });
+    } catch {
+      // Extension reloads and interrupted requests leave the search link available.
+    }
+    if (generation !== endpointGeneration) return;
+    for (const [link, item] of batch) {
+      if (!link.isConnected) continue;
+      const result = response?.results?.[item.pmid];
+      const count = result?.count;
+      const state = !Number.isSafeInteger(count) || count < 0
+        ? "unavailable" : count === 0 ? "zero" : "positive";
+      renderPeer(item, link, state, result);
+    }
+  }
+
+  function setDraftLabel(button, item) {
+    const label = drafts.has(item.pmid) ? "Resume" : "Draft";
+    button.replaceChildren(icon("M3 17l4-1 10-10a2.1 2.1 0 0 0-3-3L4 13zM12 5l3 3"), label);
+    button.setAttribute("aria-label", label + " a PubPeer comment for " + (item.title || item.pmid));
   }
 
   function buildRow(item) {
     const row = document.createElement("div");
     row.className = INLINE_ROW_CLASS;
     row.dataset.jmKey = item.key;
+    const metrics = matcher?.lookup(item);
+    renderMetrics(row, metrics);
 
-    const metrics = matcher
-      ? matcher.lookup({
-          abbrev: item.abbrev,
-          name: item.name,
-          issn: item.issn,
-          eissn: item.eissn,
-        })
-      : null;
-
-    const dataTitle = (label) => {
-      const year =
-        label === "JCR"
-          ? dataMeta && dataMeta.jcrYear
-            ? ` ${dataMeta.jcrYear}`
-            : ""
-          : dataMeta && dataMeta.casYear
-            ? ` ${dataMeta.casYear}`
-            : "";
-      return `${metrics && metrics.journal ? metrics.journal : ""} · ${label}${year}`;
-    };
-
-    if (metrics && metrics.found) {
-      if (options.showIF) {
-        row.appendChild(
-          chip(`IF ${metrics.impactFactor}`, "jm-if", dataTitle("JCR"))
-        );
-      }
-      if (options.showJCR) {
-        const q = String(metrics.jcr || "NA").toUpperCase();
-        const qClass = /^Q[1-4]$/.test(q) ? `jm-${q.toLowerCase()}` : "jm-na";
-        row.appendChild(chip(q, qClass, dataTitle("JCR")));
-      }
-      if (options.showCAS) {
-        const c = String(metrics.cas || "NA").toUpperCase();
-        const cClass = /^C[1-4]$/.test(c) ? `jm-${c.toLowerCase()}` : "jm-na";
-        row.appendChild(chip(c, cClass, dataTitle("CAS")));
-      }
-    } else if (matcher) {
-      row.appendChild(
-        chip("Not in journal data", "jm-na", "No match in bundled JCR/CAS data")
-      );
-    }
-
-    const slot = document.createElement("span");
-    slot.className = "jm-peer-slot";
-    slot.dataset.pmid = item.pmid;
-    slot.dataset.doi = item.doi || "";
-    row.appendChild(slot);
-
-    const commentBtn = document.createElement("button");
-    commentBtn.type = "button";
-    commentBtn.className = "jm-btn";
-    commentBtn.textContent = "Comment";
-    commentBtn.title = "Draft a PubPeer comment for this article";
-    commentBtn.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      openComposer(item);
-    });
-    row.appendChild(commentBtn);
-
-    renderPeerSlot(slot);
-    return row;
-  }
-
-  function getPeerCache(pmid) {
-    const entry = peerCache.get(pmid);
-    if (!entry) return null;
-    const ttl = entry.error ? PEER_ERR_TTL_MS : PEER_TTL_MS;
-    if (Date.now() - entry.ts > ttl) {
-      peerCache.delete(pmid);
-      return null;
-    }
-    return entry;
-  }
-
-  function enqueuePeerLookup(pmid, doi) {
-    if (!pmid) return;
-    if (peerInFlight.has(pmid) || peerQueue.has(pmid)) return;
-    peerQueue.set(pmid, { pmid, doi: doi || "" });
-    if (peerTimer) return;
-    peerTimer = setTimeout(flushPeerQueue, 80);
-  }
-
-  function flushPeerQueue() {
-    peerTimer = null;
-    if (peerQueue.size === 0) return;
-    const items = Array.from(peerQueue.values());
-    peerQueue.clear();
-    for (const item of items) peerInFlight.add(item.pmid);
-
-    chrome.runtime.sendMessage(
-      { type: "pubpeer:lookup", items },
-      (response) => {
-        const hasError = chrome.runtime.lastError;
-        const ok = !hasError && response && response.ok;
-        const now = Date.now();
-        if (ok) {
-          for (const item of items) {
-            const found = response.results && response.results[item.pmid];
-            peerCache.set(item.pmid, {
-              ts: now,
-              count: found ? found.count : 0,
-              url: found ? found.url : "",
-              users: found ? found.users : "",
-              error: false,
-            });
-          }
-        } else {
-          for (const item of items) {
-            peerCache.set(item.pmid, {
-              ts: now,
-              count: null,
-              url: "",
-              users: "",
-              error: true,
-            });
-          }
-        }
-        for (const item of items) peerInFlight.delete(item.pmid);
-        refreshPeerSlots();
-      }
-    );
-  }
-
-  function renderPeerSlot(slot) {
-    const pmid = slot.dataset.pmid || "";
-    const doi = slot.dataset.doi || "";
-    const item = { pmid, doi };
-    const endpoint = String(options.pubpeerEndpoint || "").trim();
-    const url = searchUrlFor(item);
-    slot.textContent = "";
-
+    const actions = document.createElement("span");
+    actions.className = "jm-actions";
     const link = document.createElement("a");
-    link.href = url;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    link.className = "jm-peer-link";
-
-    if (!endpoint) {
-      link.textContent = "PubPeer";
-      link.title = "Open PubPeer search for this article";
-      slot.appendChild(link);
-      return;
-    }
-
-    const cached = getPeerCache(pmid);
-    if (cached && !cached.error) {
-      if (cached.count > 0) {
-        link.href = cached.url || url;
-        link.textContent = `PubPeer ${cached.count}`;
-        link.title = cached.users
-          ? `${cached.count} comment(s) on PubPeer by ${cached.users}`
-          : `${cached.count} comment(s) on PubPeer`;
-        link.classList.add("jm-peer-has");
-      } else {
-        link.textContent = "PubPeer 0";
-        link.title = "No PubPeer comments found for this article";
-      }
-      slot.appendChild(link);
-      return;
-    }
-
-    if (cached && cached.error) {
-      link.textContent = "PubPeer";
-      link.title = "PubPeer lookup failed — click to search PubPeer";
-      slot.appendChild(link);
-      return;
-    }
-
-    link.textContent = "PubPeer …";
-    link.title = "Looking up PubPeer comments";
-    link.classList.add("jm-peer-loading");
-    slot.appendChild(link);
-    enqueuePeerLookup(pmid, doi);
-  }
-
-  function refreshPeerSlots() {
-    document.querySelectorAll(".jm-peer-slot").forEach((slot) => {
-      renderPeerSlot(slot);
+    queuePeer(item, link);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "jm-btn";
+    button.title = "Draft a PubPeer comment for this article";
+    setDraftLabel(button, item);
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openComposer(item, button);
     });
+    actions.append(link, button);
+    row.appendChild(actions);
+    rows.set(row, { item, metrics, link });
+    return row;
   }
 
   function insertRow(item, row) {
@@ -383,116 +317,90 @@
     }, 180);
   }
 
-  function resetRows() {
-    document.querySelectorAll(`.${INLINE_ROW_CLASS}`).forEach((row) => row.remove());
-    document
-      .querySelectorAll('[data-jm-done="1"]')
-      .forEach((el) => delete el.dataset.jmDone);
-    processPage();
-  }
-
-  function ensureModal() {
-    if (modalState) return modalState;
-    const backdrop = document.createElement("div");
-    backdrop.className = "jm-modal-backdrop";
-    backdrop.hidden = true;
-
-    const modal = document.createElement("div");
-    modal.className = "jm-modal";
-    modal.setAttribute("role", "dialog");
-    modal.setAttribute("aria-modal", "true");
+  function openComposer(item, trigger) {
+    const dialog = document.createElement("dialog");
+    dialog.className = "jm-modal";
+    dialog.setAttribute("aria-labelledby", "jm-editor-title");
 
     const heading = document.createElement("h3");
+    heading.id = "jm-editor-title";
     heading.textContent = "Draft a PubPeer comment";
-    const subtitle = document.createElement("p");
-    subtitle.className = "jm-modal-sub";
+    const reference = document.createElement("div");
+    reference.className = "jm-reference";
+    const title = document.createElement("strong");
+    title.textContent = item.title;
+    const citation = document.createElement("span");
+    citation.textContent = [item.abbrev || item.name, "PMID " + item.pmid, item.doi]
+      .filter(Boolean).join(" · ");
+    reference.append(title, citation);
+
+    const label = document.createElement("label");
+    label.htmlFor = "jm-draft";
+    label.textContent = "Comment draft";
     const textarea = document.createElement("textarea");
-    textarea.placeholder = "Write your comment draft…";
-    const error = document.createElement("p");
-    error.className = "jm-modal-error";
-    error.hidden = true;
+    textarea.id = label.htmlFor;
+    textarea.placeholder = "Write a note for this paper…";
+    textarea.value = drafts.get(item.pmid) || "";
+    textarea.autofocus = true;
+    textarea.setAttribute("aria-describedby", "jm-draft-help");
     const note = document.createElement("p");
-    note.className = "jm-modal-note";
-    note.textContent =
-      "Opens PubPeer in a new tab. Nothing is posted automatically: after you log in, insert the draft into PubPeer's comment box, review it, and click PubPeer's own Post button.";
+    note.id = "jm-draft-help";
+    note.textContent = "Close keeps this draft on this page until you reload. You review and post on PubPeer.";
+    const error = document.createElement("p");
+    error.setAttribute("role", "alert");
+    textarea.addEventListener("input", () => { error.textContent = ""; });
 
     const actions = document.createElement("div");
     actions.className = "jm-modal-actions";
-    const cancelBtn = document.createElement("button");
-    cancelBtn.type = "button";
-    cancelBtn.textContent = "Cancel";
-    const openBtn = document.createElement("button");
-    openBtn.type = "button";
-    openBtn.className = "jm-primary";
-    openBtn.textContent = "Open PubPeer";
-    actions.append(cancelBtn, openBtn);
+    function action(text, className) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = className;
+      button.textContent = text;
+      actions.appendChild(button);
+      return button;
+    }
+    const discard = action("Discard", "jm-discard");
+    const close = action("Close", "jm-close");
+    const open = action("Open PubPeer", "jm-primary");
+    discard.onclick = () => dialog.close("discard");
+    close.onclick = () => dialog.close();
 
-    modal.append(heading, subtitle, textarea, error, note, actions);
-    backdrop.appendChild(modal);
-    document.body.appendChild(backdrop);
-
-    cancelBtn.addEventListener("click", () => {
-      backdrop.hidden = true;
-      modalState.item = null;
-    });
-    backdrop.addEventListener("click", (event) => {
-      if (event.target === backdrop) {
-        backdrop.hidden = true;
-        modalState.item = null;
-      }
-    });
-    textarea.addEventListener("input", () => {
-      error.hidden = true;
-    });
-    openBtn.addEventListener("click", () => {
-      if (!modalState || !modalState.item) return;
-      const draftText = textarea.value.trim();
-      if (!draftText) {
-        error.textContent = "Please write a comment draft first.";
-        error.hidden = false;
+    open.onclick = async () => {
+      const text = textarea.value.trim();
+      if (!text) {
+        error.textContent = "Write a comment draft first.";
         textarea.focus();
         return;
       }
-      const item = modalState.item;
-      const cached = getPeerCache(item.pmid);
-      const targetUrl =
-        cached && !cached.error && cached.count > 0 && cached.url
-          ? cached.url
-          : searchUrlFor(item);
-      chrome.storage.local.set({
-        ppDraft: {
-          pmid: item.pmid,
-          doi: item.doi || "",
-          title: item.title || "",
-          journal: item.abbrev || item.name || "",
-          text: draftText,
-          targetUrl,
-          createdAt: Date.now(),
-        },
-      });
-      window.open(targetUrl, "_blank", "noopener,noreferrer");
-      backdrop.hidden = true;
-      modalState.item = null;
-    });
+      const targetUrl = item.discussionUrl || searchUrlFor(item);
+      open.disabled = true;
+      try {
+        await chrome.storage.local.set({
+          ppDraft: {
+            pmid: item.pmid, doi: item.doi, title: item.title,
+            journal: item.abbrev || item.name, text, targetUrl, createdAt: Date.now(),
+          },
+        });
+        window.open(targetUrl, "_blank", "noopener,noreferrer");
+        dialog.close("sent");
+      } catch {
+        error.textContent = "Couldn’t open the draft. Your text is still here.";
+      } finally {
+        open.disabled = false;
+      }
+    };
 
-    modalState = { backdrop, subtitle, textarea, error, item: null };
-    return modalState;
-  }
-
-  function openComposer(item) {
-    const state = ensureModal();
-    state.item = item;
-    const label = [item.title, item.abbrev || item.name || item.pmid]
-      .filter(Boolean)
-      .join(" — ");
-    state.subtitle.textContent = label;
-    state.error.hidden = true;
-    state.backdrop.hidden = false;
-    state.textarea.focus();
-  }
-
-  function applyStoredOptions(stored) {
-    options = { ...DEFAULTS, ...stored };
+    dialog.addEventListener("close", () => {
+      if (!dialog.returnValue && textarea.value.trim()) drafts.set(item.pmid, textarea.value);
+      else drafts.delete(item.pmid);
+      setDraftLabel(trigger, item);
+      dialog.remove();
+      trigger.focus({ preventScroll: true });
+    }, { once: true });
+    dialog.append(heading, reference, label, textarea, note, error, actions);
+    document.body.appendChild(dialog);
+    dialog.showModal();
   }
 
   function observeChanges() {
@@ -510,28 +418,32 @@
   function listenForOptionChanges() {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "local") return;
-      const relevant = [
-        "showIF",
-        "showJCR",
-        "showCAS",
-        "pubpeerEndpoint",
-      ].filter((key) => key in changes);
-      if (relevant.length === 0) return;
-      for (const key of relevant) {
-        options[key] = changes[key].newValue;
+      const keys = Object.keys(DEFAULTS).filter(key => key in changes);
+      if (!keys.length) return;
+      for (const key of keys) options[key] = changes[key].newValue ?? DEFAULTS[key];
+
+      const endpointChanged = keys.includes("pubpeerEndpoint");
+      if (endpointChanged) {
+        endpointGeneration++;
+        clearTimeout(peerTimer);
+        peerTimer = null;
+        peerQueue.clear();
       }
-      if (modalState && modalState.backdrop.hidden === false) return;
-      resetRows();
+      document.querySelectorAll(".jm-row").forEach(row => {
+        const entry = rows.get(row);
+        if (!entry) return;
+        if (endpointChanged) queuePeer(entry.item, entry.link);
+        if (keys.some(key => key.startsWith("show"))) renderMetrics(row, entry.metrics);
+      });
     });
   }
 
   async function init() {
-    const stored = await chrome.storage.local.get(DEFAULTS);
-    applyStoredOptions(stored);
+    options = await chrome.storage.local.get(DEFAULTS);
+    listenForOptionChanges();
     await loadData();
     processPage();
     observeChanges();
-    listenForOptionChanges();
   }
 
   init();

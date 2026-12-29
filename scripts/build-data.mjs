@@ -134,6 +134,8 @@ const payload = {
 await mkdir(outDir, { recursive: true });
 const outPath = path.join(outDir, "journals.json");
 await writeFile(outPath, JSON.stringify(payload), "utf8");
+// The popup only needs the release information, not the complete journal list.
+await writeFile(path.join(outDir, "meta.json"), JSON.stringify(payload.meta, null, 2) + "\n", "utf8");
 console.log(
   `Built ${outPath}: ${journals.length} journals, dataVersion=${payload.meta.dataVersion}` +
     (convertedCas ? `, converted ${convertedCas} legacy B* CAS blocks to C*` : "")

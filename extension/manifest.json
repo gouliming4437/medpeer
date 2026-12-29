@@ -33,6 +33,7 @@
         "https://pubmed.ncbi.nlm.nih.gov/*"
       ],
       "js": [
+        "src/settings.js",
         "src/matcher.js",
         "src/pubmed.js"
       ],

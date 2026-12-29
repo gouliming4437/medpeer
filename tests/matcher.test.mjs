@@ -25,6 +25,10 @@ assert.ok(
   "all JCR values must be Q1-Q4 or NA"
 );
 assert.equal(payload.meta.journalCount, payload.journals.length);
+const summary = JSON.parse(
+  await readFile(path.join(root, "extension", "data", "meta.json"), "utf8")
+);
+assert.deepEqual(summary, payload.meta, "popup metadata must match the bundled data");
 
 assert.equal(normalizeIssn("0007-9235"), "00079235");
 assert.equal(normalizeText("CA-CANCER J CLIN"), "ca cancer j clin");
