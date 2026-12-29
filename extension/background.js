@@ -1,127 +1,105 @@
-/* Background service worker: optional PubPeer comment lookup via a configured endpoint. */
+/* Optional PubPeer comment counts. A missing result is unknown, never a zero. */
+importScripts("src/settings.js");
 
 const CACHE_TTL_MS = 30 * 60 * 1000;
-const cache = new Map(); // key -> { ts, value }
+let peerCache = new Map();
 
-function isValidPubPeerEndpoint(value) {
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === "https:" &&
-      (url.hostname === "pubpeer.com" || url.hostname.endsWith(".pubpeer.com"))
-    );
-  } catch {
-    return false;
-  }
+chrome.storage.onChanged.addListener((changes, area) => {
+  // Detach the old map so late responses cannot populate the new cache.
+  if (area === "local" && changes.pubpeerEndpoint) peerCache = new Map();
+});
+
+function parseCount(value) {
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) value = Number(value);
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-function feedbackKeys(feedback) {
-  const keys = new Set();
-  for (const field of [feedback.id, feedback.pmid, feedback.doi, feedback.DOI]) {
-    if (field !== undefined && field !== null && String(field).trim() !== "") {
-      keys.add(String(field).trim().toLowerCase());
+function indexFeedback(payload) {
+  if (!payload || payload.error || payload.success === false || payload.ok === false) return null;
+  const entries = Array.isArray(payload) ? payload : payload.feedbacks;
+  if (!Array.isArray(entries)) return null;
+
+  const index = new Map();
+  for (const entry of entries) {
+    if (!entry || entry.error) continue;
+    const count = parseCount(entry.total_comments ?? entry.totalComments);
+    if (count === null) continue;
+    const url = typeof entry.url === "string" && MedPeerSettings.isPubPeerUrl(entry.url)
+      ? entry.url : "";
+    const users = Array.isArray(entry.users) ? entry.users.join(", ") : String(entry.users || "");
+    const result = { count, url, users };
+    for (const id of [entry.id, entry.pmid, entry.doi, entry.DOI]) {
+      const key = String(id ?? "").trim().toLowerCase();
+      if (key) index.set(key, result);
     }
   }
-  return keys;
+  return index;
 }
 
 async function lookupPubPeer(items) {
-  const options = await chrome.storage.local.get({ pubpeerEndpoint: "" });
-  const endpoint = String(options.pubpeerEndpoint || "").trim();
-  if (!endpoint) {
-    return { ok: false, error: "no-endpoint" };
-  }
-  if (!isValidPubPeerEndpoint(endpoint)) {
-    return { ok: false, error: "invalid-endpoint" };
-  }
+  const cache = peerCache;
+  const stored = await chrome.storage.local.get({ pubpeerEndpoint: "" });
+  const endpoint = String(stored.pubpeerEndpoint || "").trim();
+  if (!endpoint) return { ok: false, error: "no-endpoint" };
+  if (!MedPeerSettings.isPubPeerUrl(endpoint)) return { ok: false, error: "invalid-endpoint" };
 
-  const now = Date.now();
   const results = {};
-  const missing = [];
+  const missing = new Map();
   for (const item of items) {
-    const key = String(item.pmid || item.doi || "");
-    if (!key) continue;
-    const cached = cache.get(key);
-    if (cached && now - cached.ts < CACHE_TTL_MS) {
-      results[key] = cached.value;
+    const pmid = String(item.pmid || "").trim();
+    if (!/^\d+$/.test(pmid)) continue;
+    const cached = cache.get(pmid);
+    if (cached && cached.endpoint === endpoint && Date.now() - cached.ts < CACHE_TTL_MS) {
+      results[pmid] = cached.value;
     } else {
-      missing.push(item);
+      missing.set(pmid, String(item.doi || "").trim().toLowerCase());
     }
   }
+  if (!missing.size) return { ok: true, results };
 
-  if (missing.length === 0) {
-    return { ok: true, results };
-  }
-
-  const pmids = missing.map((item) => String(item.pmid || "")).filter(Boolean);
-  if (pmids.length === 0) {
-    return { ok: false, error: "no-pmids" };
-  }
-
+  // Preserve known hits if the network request for the remaining articles fails.
+  const failure = (error) => ({ ok: false, error, results });
   let response;
   try {
     response = await fetch(endpoint, {
       method: "POST",
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(12000),
       headers: { "Content-Type": "application/json;charset=UTF-8" },
       body: JSON.stringify({
         version: chrome.runtime.getManifest().version,
         browser: "Chrome",
         urls: [],
-        pmids,
+        pmids: [...missing.keys()],
       }),
     });
-  } catch (err) {
-    return { ok: false, error: "network-error" };
-  }
-
-  if (!response.ok) {
-    return { ok: false, error: `http-${response.status}` };
-  }
-
-  let payload;
-  try {
-    payload = await response.json();
   } catch {
-    return { ok: false, error: "invalid-json" };
+    return failure("network-error");
   }
+  if (!response.ok) return failure(`http-${response.status}`);
 
-  const feedbacks = Array.isArray(payload)
-    ? payload
-    : Array.isArray(payload.feedbacks)
-      ? payload.feedbacks
-      : [];
-
-  const mapped = feedbacks.map((feedback) => ({
-    keys: feedbackKeys(feedback),
-    count: Number(feedback.total_comments ?? feedback.totalComments ?? 0) || 0,
-    url: String(feedback.url || ""),
-    users: Array.isArray(feedback.users) ? feedback.users.join(", ") : String(feedback.users || ""),
-  }));
-
-  for (const item of missing) {
-    const key = String(item.pmid || item.doi || "");
-    const pmid = String(item.pmid || "").trim().toLowerCase();
-    const doi = String(item.doi || "").trim().toLowerCase();
-    const match = mapped.find(
-      (entry) =>
-        (pmid && entry.keys.has(pmid)) || (doi && entry.keys.has(doi))
-    );
-    const value = match
-      ? { count: match.count, url: match.url, users: match.users }
-      : { count: 0, url: "", users: "" };
-    results[key] = value;
-    cache.set(key, { ts: now, value });
+  let index;
+  try {
+    index = indexFeedback(await response.json());
+  } catch {
+    return failure("invalid-json");
   }
+  if (!index) return failure("invalid-response");
 
+  for (const [pmid, doi] of missing) {
+    const value = index.get(pmid) || index.get(doi);
+    if (!value) continue;
+    results[pmid] = value;
+    cache.set(pmid, { endpoint, ts: Date.now(), value });
+  }
   return { ok: true, results };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message && message.type === "pubpeer:lookup") {
-    lookupPubPeer(Array.isArray(message.items) ? message.items : [])
-      .then(sendResponse)
-      .catch(() => sendResponse({ ok: false, error: "lookup-failed" }));
-    return true;
-  }
-  return false;
+  if (message?.type !== "pubpeer:lookup") return false;
+  lookupPubPeer(Array.isArray(message.items) ? message.items : [])
+    .then(sendResponse)
+    .catch(() => sendResponse({ ok: false, error: "lookup-failed" }));
+  return true;
 });

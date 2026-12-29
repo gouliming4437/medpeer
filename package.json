@@ -8,7 +8,7 @@
     "build:data": "node scripts/build-data.mjs",
     "build:icons": "node scripts/build-icons.mjs",
     "build": "npm run build:icons && npm run build:data",
-    "test": "node tests/matcher.test.mjs",
+    "test": "node --test tests/*.test.mjs",
     "package": "node scripts/package.mjs"
   }
 }

@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+
+const endpoint = "https://pubpeer.com/v3/publications?devkey=fixture";
+const item = { pmid: "12345", doi: "10.1234/Example" };
+const discussion = "https://pubpeer.com/publications/TEST";
+const record = (count) => ({ id: item.pmid, total_comments: count, url: discussion });
+
+// Exercise the extension's actual message listener. Replace only Chrome and the network.
+function worker() {
+  let url = endpoint;
+  let listener;
+  const listeners = [];
+  const requests = [];
+  const responses = [];
+  const env = vm.createContext({
+    URL, AbortSignal,
+    chrome: {
+      runtime: {
+        getManifest: () => ({ version: "1" }),
+        onMessage: { addListener: (fn) => { listener = fn; } },
+      },
+      storage: {
+        local: { get: async () => ({ pubpeerEndpoint: url }) },
+        onChanged: { addListener: (fn) => listeners.push(fn) },
+      },
+    },
+    fetch: async (target, options) => {
+      requests.push({ target, body: JSON.parse(options.body) });
+      const next = await responses.shift();
+      if (next instanceof Error) throw next;
+      return next instanceof Response ? next : Response.json(next);
+    },
+  });
+  function load(path) {
+    const file = new URL("../extension/" + path, import.meta.url);
+    vm.runInContext(readFileSync(file, "utf8"), env, { filename: path });
+  }
+  env.importScripts = load;
+  load("background.js");
+  return {
+    requests, responses,
+    configure(value) {
+      const oldValue = url;
+      url = value;
+      for (const fn of listeners) fn({ pubpeerEndpoint: { oldValue, newValue: value } }, "local");
+    },
+    lookup(items = [item]) {
+      return new Promise((resolve) => listener({ type: "pubpeer:lookup", items }, {}, resolve));
+    },
+  };
+}
+
+test("search-only mode never makes a lookup", async () => {
+  const w = worker();
+  w.configure("");
+  assert.equal((await w.lookup()).ok, false);
+  assert.equal(w.requests.length, 0);
+});
+
+test("a mixed batch preserves positive and explicit zero counts and caches both", async () => {
+  const w = worker();
+  const items = [item, { pmid: "98765" }];
+  w.responses.push({ feedbacks: [record("3"), { pmid: 98765, total_comments: 0 }] });
+  const { results } = await w.lookup(items);
+  assert.equal(results["12345"].count, 3);
+  assert.equal(results["12345"].url, discussion);
+  assert.equal(results["98765"].count, 0);
+  assert.deepEqual(w.requests[0].body.pmids, ["12345", "98765"]);
+  await w.lookup(items);
+  assert.equal(w.requests.length, 1);
+});
+
+test("an absent article or missing count is unknown, including in a partial batch", async () => {
+  const w = worker();
+  w.responses.push({ feedbacks: [record(2), { id: "55555" }] });
+  const { results } = await w.lookup([item, { pmid: "55555" }, { pmid: "11111" }]);
+  assert.equal(results["12345"].count, 2);
+  assert.equal(results["55555"]?.count, undefined);
+  assert.equal(results["11111"]?.count, undefined);
+});
+
+test("failures cannot become a cached zero even with HTTP 200", async () => {
+  for (const bad of [
+    { error: "no access" }, { error: "rate limited", feedbacks: [] }, { data: [] },
+    { feedbacks: [] }, null, new Response("bad JSON"), new Response(null, { status: 429 }),
+    new Error("offline"), ...["", "NaN", "  ", "0.5", null, -1, false, 0.5].map(n => [record(n)]),
+  ]) {
+    const w = worker();
+    w.responses.push(bad, [record(4)]);
+    const first = await w.lookup();
+    assert.equal(first.results?.[item.pmid]?.count, undefined, JSON.stringify(bad));
+    assert.equal((await w.lookup()).results[item.pmid].count, 4);
+    assert.equal(w.requests.length, 2);
+  }
+});
+
+test("keep a valid count but discard a non-PubPeer destination", async () => {
+  const w = worker();
+  w.responses.push([{ doi: item.doi.toLowerCase(), totalComments: 1, url: "https://example.org/path" }]);
+  const result = (await w.lookup()).results[item.pmid];
+  assert.equal(result.count, 1);
+  assert.equal(result.url, "");
+});
+
+test("changing endpoint drops cached counts", async () => {
+  const w = worker();
+  w.responses.push([record(1)], [record(3)]);
+  await w.lookup();
+  w.configure(endpoint + "2");
+  assert.equal((await w.lookup()).results[item.pmid].count, 3);
+  assert.equal(w.requests[1].target, endpoint + "2");
+});
+
+test("late results from an old endpoint do not overwrite newer ones", async () => {
+  const w = worker();
+  let finish;
+  w.responses.push(new Promise(resolve => { finish = resolve; }), [record(0)]);
+  const old = w.lookup();
+  await new Promise(resolve => setImmediate(resolve));
+  w.configure(endpoint + "2");
+  assert.equal((await w.lookup()).results[item.pmid].count, 0);
+  finish([record(5)]);
+  await old;
+  assert.equal((await w.lookup()).results[item.pmid].count, 0);
+});
+
+test("only the supported HTTPS origin is eligible for PubPeer lookups", async () => {
+  for (const url of ["http://pubpeer.com/v3", "https://other.pubpeer.com/v3",
+    "https://pubpeer.com:8443/v3", "https://example.org/v3"]) {
+    const w = worker();
+    w.configure(url);
+    assert.equal((await w.lookup()).ok, false);
+    assert.equal(w.requests.length, 0);
+  }
+});
