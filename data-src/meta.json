@@ -1,0 +1,7 @@
+{
+  "dataVersion": "2026.1",
+  "jcrYear": 2025,
+  "casYear": 2025,
+  "source": "Journal records compiled manually by the project maintainer",
+  "notes": "Update journals.csv and meta.json, then run npm run build:data"
+}

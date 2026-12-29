@@ -1,0 +1,14 @@
+{
+  "name": "journal-metrics-pubpeer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chrome extension: journal metrics on PubMed + PubPeer comment links",
+  "scripts": {
+    "build:data": "node scripts/build-data.mjs",
+    "build:icons": "node scripts/build-icons.mjs",
+    "build": "npm run build:icons && npm run build:data",
+    "test": "node tests/matcher.test.mjs",
+    "package": "node scripts/package.mjs"
+  }
+}

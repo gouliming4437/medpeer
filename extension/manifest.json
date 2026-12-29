@@ -1,0 +1,64 @@
+{
+  "manifest_version": 3,
+  "name": "Journal Metrics & PubPeer",
+  "version": "0.1.0",
+  "description": "Show journal impact factor, JCR quartile and CAS block on PubMed, with PubPeer links and comment drafting.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Journal Metrics & PubPeer",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://pubmed.ncbi.nlm.nih.gov/*",
+    "https://pubpeer.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://pubmed.ncbi.nlm.nih.gov/*"
+      ],
+      "js": [
+        "src/matcher.js",
+        "src/pubmed.js"
+      ],
+      "css": [
+        "src/content.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://pubpeer.com/*"
+      ],
+      "js": [
+        "src/pubpeer.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "data/journals.json"
+      ],
+      "matches": [
+        "https://pubmed.ncbi.nlm.nih.gov/*"
+      ]
+    }
+  ]
+}

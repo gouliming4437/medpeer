@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Journal Metrics &amp; PubPeer</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Journal Metrics &amp; PubPeer</h1>
+      <p>Shown on PubMed search results and article pages.</p>
+    </header>
+
+    <section>
+      <h2>Display</h2>
+      <label class="toggle">
+        <input type="checkbox" id="showIF" />
+        <span>Show impact factor</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="showJCR" />
+        <span>Show JCR quartile</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="showCAS" />
+        <span>Show CAS block (C1–C4)</span>
+      </label>
+    </section>
+
+    <section>
+      <h2>PubPeer lookup (optional)</h2>
+      <label class="field-label" for="pubpeerEndpoint">
+        PubPeer v3 endpoint URL
+      </label>
+      <input
+        type="url"
+        id="pubpeerEndpoint"
+        placeholder="https://pubpeer.com/v3/publications?devkey=YOUR_KEY"
+        spellcheck="false"
+      />
+      <p class="hint">
+        Leave blank to show plain PubPeer search links. If you have a PubPeer
+        API key, enter the full endpoint URL; comment counts will then be
+        requested from pubpeer.com.
+      </p>
+      <div class="save-row">
+        <button type="button" id="saveEndpoint">Save endpoint</button>
+        <span id="endpointStatus" class="status"></span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Journal data</h2>
+      <dl class="data-info">
+        <dt>Data version</dt>
+        <dd id="dataVersion">—</dd>
+        <dt>JCR year</dt>
+        <dd id="jcrYear">—</dd>
+        <dt>CAS year</dt>
+        <dd id="casYear">—</dd>
+        <dt>Journals</dt>
+        <dd id="journalCount">—</dd>
+      </dl>
+      <p class="hint">
+        Data is bundled with the extension and updated when the extension is
+        updated.
+      </p>
+    </section>
+
+    <footer>
+      <span>MIT License · Based on ideas from EasyPubMed</span>
+    </footer>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
