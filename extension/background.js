@@ -24,8 +24,7 @@ function indexFeedback(payload) {
     if (!entry || entry.error) continue;
     const count = parseCount(entry.total_comments ?? entry.totalComments);
     if (count === null) continue;
-    const url = typeof entry.url === "string" && MedPeerSettings.isPubPeerUrl(entry.url)
-      ? entry.url : "";
+    const url = MedPeerSettings.publicationUrl(entry.url);
     const users = Array.isArray(entry.users) ? entry.users.join(", ") : String(entry.users || "");
     const result = { count, url, users };
     for (const id of [entry.id, entry.pmid, entry.doi, entry.DOI]) {
@@ -96,6 +95,59 @@ async function lookupPubPeer(items) {
   return { ok: true, results };
 }
 
+// A count seen on a publication the reader opens can be reused locally. Session
+// storage survives worker suspension. Keep private and regular windows separate.
+function pageKeys(article, sender) {
+  const prefix = sender.tab?.incognito ? "peer-private:" : "peer:";
+  const doi = MedPeerSettings.doi(article.doi);
+  const keys = [];
+  if (doi) keys.push(prefix + doi);
+  if (/^\d+$/.test(article.pmid)) keys.push(prefix + article.pmid);
+  return keys;
+}
+
+async function rememberPage(message, sender) {
+  const url = MedPeerSettings.publicationUrl(sender.url);
+  const count = parseCount(message.count);
+  const keys = pageKeys(message, sender);
+  if (!url || !sender.tab || count === null || !keys.length) return { ok: false };
+
+  const value = {
+    count, url, ts: Date.now(), doi: MedPeerSettings.doi(message.doi),
+    pmid: /^\d+$/.test(message.pmid) ? String(message.pmid) : "",
+  };
+  await chrome.storage.session.set(Object.fromEntries(keys.map(key => [key, value])));
+
+  // Send only an invalidation signal. Each tab asks for its own papers.
+  const tabs = await chrome.tabs.query({ url: "https://pubmed.ncbi.nlm.nih.gov/*" });
+  await Promise.allSettled(tabs
+    .filter(tab => Boolean(tab.incognito) === Boolean(sender.tab.incognito))
+    .map(tab => chrome.tabs.sendMessage(tab.id, { type: "pubpeer:page-updated" })));
+  return { ok: true };
+}
+
+async function readPageCounts(items, sender) {
+  if (!sender.tab || new URL(sender.url).origin !== "https://pubmed.ncbi.nlm.nih.gov") {
+    return { ok: false };
+  }
+  const keys = items.map(item => pageKeys(item, sender));
+  const stored = await chrome.storage.session.get(keys.flat());
+  const results = {};
+  for (const [i, item] of items.entries()) {
+    if (!/^\d+$/.test(item.pmid)) continue;
+    const doi = MedPeerSettings.doi(item.doi);
+    for (const key of keys[i]) {
+      const record = stored[key];
+      if (!record || Date.now() - record.ts >= CACHE_TTL_MS) continue;
+      if (record.pmid && record.pmid !== String(item.pmid)) continue;
+      if (record.doi && doi && record.doi !== doi) continue;
+      results[item.pmid] = { count: record.count, url: record.url, ts: record.ts };
+      break;
+    }
+  }
+  return { ok: true, results };
+}
+
 // Record the draft before navigation. Only the new tab can retrieve its own draft.
 const draftKey = tabId => "pubpeer:draft:" + tabId;
 
@@ -135,6 +187,12 @@ chrome.tabs.onRemoved.addListener(tabId => chrome.storage.session.remove(draftKe
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   let result;
   switch (message?.type) {
+    case "pubpeer:page-count":
+      result = rememberPage(message, sender);
+      break;
+    case "pubpeer:read-counts":
+      result = readPageCounts(message.items, sender);
+      break;
     case "pubpeer:lookup":
       result = lookupPubPeer(Array.isArray(message.items) ? message.items : []);
       break;

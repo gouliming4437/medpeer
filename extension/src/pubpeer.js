@@ -5,6 +5,63 @@
   const normalized = value => (value || "").trim().toLowerCase();
   const canonicalPath = url => url.pathname.replace(/\/+$/, "");
 
+  // Do not scan comment bodies for identifiers or count rendered replies.
+  // The publication header identifies the paper, and the heading gives the total.
+  function publicationIds(heading) {
+    const dois = new Set();
+    const pmids = new Set();
+    const doi = MedPeerSettings.doi(document.querySelector('meta[name="citation_doi"]')?.content);
+    const pmid = document.querySelector('meta[name="citation_pmid"]')?.content?.trim();
+    if (doi) dois.add(doi);
+    if (/^\d+$/.test(pmid)) pmids.add(pmid);
+    for (const link of document.querySelectorAll('a[href*="doi.org/"], a[href*="pubmed.ncbi.nlm.nih.gov/"]')) {
+      if (!(heading.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_PRECEDING)) continue;
+      const url = new URL(link.href);
+      if (/^(?:dx\.)?doi\.org$/.test(url.hostname)) {
+        const id = MedPeerSettings.doi(url.pathname.slice(1));
+        if (id) dois.add(id);
+      }
+      if (url.hostname === "pubmed.ncbi.nlm.nih.gov" && /^\/\d+\/?$/.test(url.pathname)) {
+        pmids.add(canonicalPath(url).slice(1));
+      }
+    }
+    if (dois.size > 1 || pmids.size > 1 || (!dois.size && !pmids.size)) return null;
+    return { doi: [...dois][0] || "", pmid: [...pmids][0] || "" };
+  }
+
+  let lastReport = "";
+  function reportPageCount() {
+    const url = MedPeerSettings.publicationUrl(location.href);
+    if (!url || !chrome.runtime.id) return;
+    const canonical = document.querySelector('link[rel="canonical"]')?.href;
+    if (canonical && MedPeerSettings.publicationUrl(canonical) !== url) return;
+    for (const heading of document.querySelectorAll("h2")) {
+      const match = heading.textContent.trim().match(/^([\d,]+)\s*comments?$/i);
+      if (!match) continue;
+      const ids = publicationIds(heading);
+      if (!ids) return;
+      const count = Number(match[1].replaceAll(",", ""));
+      const fingerprint = JSON.stringify([url, ids, count]);
+      if (fingerprint === lastReport) return;
+      lastReport = fingerprint;
+      chrome.runtime.sendMessage({ type: "pubpeer:page-count", ...ids, count })
+        .catch(() => { lastReport = ""; });
+      return;
+    }
+  }
+
+  let reportTimer;
+  function scheduleReport() {
+    clearTimeout(reportTimer);
+    reportTimer = setTimeout(reportPageCount, 250);
+  }
+  new MutationObserver(scheduleReport).observe(document.body, {
+    subtree: true, childList: true, characterData: true,
+  });
+  window.addEventListener("pageshow", scheduleReport);
+  window.addEventListener("popstate", scheduleReport);
+  scheduleReport();
+
   function matchesPublication(draft) {
     const here = new URL(location.href);
     const target = new URL(draft.targetUrl);

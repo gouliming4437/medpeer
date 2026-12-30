@@ -11,14 +11,16 @@ const record = (count) => ({ id: item.pmid, total_comments: count, url: discussi
 // Exercise the extension's actual message listener. Replace only Chrome and the network.
 function worker() {
   let url = endpoint;
+  let now = 1_700_000_000_000;
   let listener, closeTab;
   const session = {};
   const opened = [];
+  const notifications = [];
   const listeners = [];
   const requests = [];
   const responses = [];
   const env = vm.createContext({
-    URL, AbortSignal,
+    URL, AbortSignal, Date: { now: () => now },
     chrome: {
       runtime: {
         getManifest: () => ({ version: "1" }),
@@ -26,12 +28,16 @@ function worker() {
       },
       tabs: {
         onRemoved: { addListener: fn => { closeTab = fn; } },
+        query: async () => [{ id: 1, incognito: false }, { id: 2, incognito: true }],
+        sendMessage: async (id, message) => notifications.push({ id, message }),
         create: async () => ({ id: 10 + opened.length }),
         update: async (id, options) => opened.push({ id, ...options }),
       },
       storage: {
         session: {
-          get: async key => ({ [key]: session[key] }),
+          get: async key => Object.fromEntries(
+            [key].flat().filter(k => k in session).map(k => [k, session[k]])
+          ),
           set: async values => Object.assign(session, values),
           remove: async key => { delete session[key]; },
         },
@@ -53,7 +59,8 @@ function worker() {
   env.importScripts = load;
   load("background.js");
   return {
-    requests, responses, opened,
+    requests, responses, opened, notifications,
+    advance: milliseconds => { now += milliseconds; },
     closeTab: id => closeTab(id),
     request(message, sender) {
       return new Promise(resolve => {
@@ -75,6 +82,61 @@ test("search-only mode never makes a lookup", async () => {
   const w = worker();
   w.configure("");
   assert.equal((await w.lookup()).ok, false);
+  assert.equal(w.requests.length, 0);
+});
+
+const paperPage = { url: "https://pubmed.ncbi.nlm.nih.gov/12345/", tab: { id: 1 } };
+const peerPage = { url: discussion + "?source=example#2", tab: { id: 3 } };
+const observed = { type: "pubpeer:page-count", doi: "10.1234/example", count: 3 };
+const readPages = { type: "pubpeer:read-counts", items: [item] };
+
+test("an opened publication updates matching PubMed tabs without any API call", async () => {
+  const w = worker();
+  w.configure("");
+  assert.ok((await w.request(observed, peerPage))?.ok);
+  assert.deepEqual(w.notifications.map(n => n.id), [1]);
+  const reply = await w.request(readPages, paperPage);
+  assert.equal(reply.results[item.pmid].count, 3);
+  assert.equal(reply.results[item.pmid].url, discussion);
+  assert.equal(w.requests.length, 0);
+  assert.equal((await w.request(readPages, { ...paperPage, tab: { incognito: true } })).results[item.pmid], undefined);
+  assert.equal((await w.request(readPages, peerPage)).ok, false);
+});
+
+test("same PMID with a conflicting DOI never borrows a discussion", async () => {
+  const w = worker();
+  assert.ok((await w.request({ ...observed, pmid: item.pmid }, peerPage))?.ok);
+  const bad = await w.request({ ...readPages, items: [{ ...item, doi: "10.5555/different" }] }, paperPage);
+  assert.equal(bad.results[item.pmid], undefined);
+  const byPmid = await w.request({ ...readPages, items: [{ pmid: item.pmid }] }, paperPage);
+  assert.equal(byPmid.results[item.pmid].count, 3);
+});
+
+test("no publication, invalid totals and missing article IDs cannot create observations", async () => {
+  const w = worker();
+  for (const [value, sender] of [
+    [observed, paperPage], [observed, { ...peerPage, url: "https://pubpeer.com/search" }],
+    [{ ...observed, count: -1 }, peerPage], [{ ...observed, count: null }, peerPage],
+    [{ ...observed, doi: "" }, peerPage],
+  ]) assert.equal((await w.request(value, sender))?.ok, false);
+  assert.equal(w.notifications.length, 0);
+});
+
+test("a new page total replaces a prior count and a numeric zero remains zero", async () => {
+  const w = worker();
+  for (const count of [3, 4, 0]) {
+    assert.ok((await w.request({ ...observed, count }, peerPage))?.ok);
+    assert.equal((await w.request(readPages, paperPage)).results[item.pmid].count, count);
+  }
+});
+
+test("an observed count expires after 30 minutes and remains distinct from an explicit zero", async () => {
+  const w = worker();
+  await w.request(observed, peerPage);
+  w.advance(30 * 60 * 1000 - 1);
+  assert.equal((await w.request(readPages, paperPage)).results[item.pmid].count, 3);
+  w.advance(1);
+  assert.equal((await w.request(readPages, paperPage)).results[item.pmid], undefined);
   assert.equal(w.requests.length, 0);
 });
 

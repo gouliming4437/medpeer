@@ -109,7 +109,9 @@
     const name =
       metaContent("citation_journal_title") ||
       textOf(document.querySelector("#full-view-journal-trigger"));
-    const doi = metaContent("citation_doi");
+    const doi = metaContent("citation_doi") || textOf(document.querySelector(
+      '#full-view-heading .identifier.doi a, #full-view-identifiers a[href*="doi.org/"]'
+    ));
 
     const anchor =
       document.querySelector(".article-citation") ||
@@ -194,18 +196,67 @@
       link.title = "Comment count unavailable. Search PubPeer for this article.";
     } else {
       link.textContent = "PubPeer ↗";
-      link.title = "Search PubPeer for this article";
+      link.title = "Open the matching PubPeer discussion to show its comment count";
     }
     link.setAttribute("aria-label", link.title + " · PMID " + item.pmid);
   }
 
-  // Only the worker caches counts. A page keeps its current links and pending batch.
-  function queuePeer(item, link) {
-    if (!options.pubpeerEndpoint) {
-      renderPeer(item, link, "off");
-      return;
+  function displayPeer(item, link) {
+    const result = item.pageCount || item.inlineCount || item.apiCount;
+    if (result) {
+      renderPeer(item, link, result.count === 0 ? "zero" : "positive", result);
+    } else {
+      renderPeer(item, link, item.pending ? "loading" : options.pubpeerEndpoint ? "unavailable" : "off");
     }
-    renderPeer(item, link, "loading");
+  }
+
+  // Reading session counts is entirely local and never initiates an API request.
+  let readGeneration = 0;
+  async function readPageCounts() {
+    const generation = ++readGeneration;
+    const entries = Array.from(document.querySelectorAll(".jm-row"), row => rows.get(row)).filter(Boolean);
+    if (!entries.length) return;
+    const items = entries.map(({ item }) => ({ pmid: item.pmid, doi: item.doi }));
+    const reply = await chrome.runtime.sendMessage({ type: "pubpeer:read-counts", items })
+      .catch(() => null);
+    if (!reply?.ok || generation !== readGeneration) return;
+    for (const { item, link } of entries) {
+      const seen = reply.results[item.pmid];
+      if (!link.isConnected || seen?.ts === item.pageCount?.ts) continue;
+      item.pageCount = seen;
+      displayPeer(item, link);
+    }
+  }
+
+  // The official extension can annotate individual PMIDs on PubMed. Never use
+  // page-level totals, which could refer to related articles or other results.
+  function readInlineCounts() {
+    const counts = new Map();
+    for (const badge of document.querySelectorAll(".pp_comm")) {
+      const anchor = badge.querySelector("a[href]");
+      const url = MedPeerSettings.publicationUrl(anchor?.href);
+      const id = textOf(badge.previousElementSibling).match(/^(?:PMID:\s*)?(\d+)$/i);
+      const match = textOf(anchor).match(/\b([\d,]+)\s+comments?\s+on PubPeer\b/i);
+      if (!id || !match || !url) continue;
+      const count = Number(match[1].replaceAll(",", ""));
+      if (Number.isSafeInteger(count)) counts.set(id[1], { count, url });
+    }
+    for (const row of document.querySelectorAll(".jm-row")) {
+      const entry = rows.get(row);
+      if (!entry) continue;
+      const { item, link } = entry;
+      const next = counts.get(item.pmid);
+      if (item.inlineCount?.count === next?.count && item.inlineCount?.url === next?.url) continue;
+      item.inlineCount = next;
+      displayPeer(item, link);
+    }
+  }
+
+  function queuePeer(item, link) {
+    item.apiCount = null;
+    item.pending = Boolean(options.pubpeerEndpoint);
+    displayPeer(item, link);
+    if (!item.pending) return;
     peerQueue.set(link, item);
     if (!peerTimer) peerTimer = setTimeout(flushPeerQueue, 80);
   }
@@ -228,9 +279,9 @@
       if (!link.isConnected) continue;
       const result = response?.results?.[item.pmid];
       const count = result?.count;
-      const state = !Number.isSafeInteger(count) || count < 0
-        ? "unavailable" : count === 0 ? "zero" : "positive";
-      renderPeer(item, link, state, result);
+      item.pending = false;
+      item.apiCount = Number.isSafeInteger(count) && count >= 0 ? result : null;
+      displayPeer(item, link);
     }
   }
 
@@ -307,6 +358,8 @@
     if (pageItem) {
       insertRow(pageItem, buildRow(pageItem));
     }
+    if (pageItem || searchItems.length) readPageCounts();
+    readInlineCounts();
   }
 
   function scheduleScan() {
@@ -408,13 +461,15 @@
   function observeChanges() {
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
-        if (mutation.addedNodes && mutation.addedNodes.length > 0) {
+        if (mutation.target.parentElement?.closest(".jm-row, .jm-modal")) continue;
+        if (mutation.addedNodes.length || mutation.removedNodes.length ||
+            mutation.target.parentElement?.closest(".pp_comm")) {
           scheduleScan();
           break;
         }
       }
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
   }
 
   function listenForOptionChanges() {
@@ -443,6 +498,10 @@
   async function init() {
     options = await chrome.storage.local.get(DEFAULTS);
     listenForOptionChanges();
+    chrome.runtime.onMessage.addListener(message => {
+      if (message?.type === "pubpeer:page-updated") readPageCounts();
+    });
+    window.addEventListener("pageshow", readPageCounts);
     await loadData();
     processPage();
     observeChanges();

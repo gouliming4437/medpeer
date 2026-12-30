@@ -19,16 +19,20 @@ Use the extension popup to show or hide impact factor (IF), Journal Citation Rep
 
 | PubPeer display | Meaning |
 | --- | --- |
-| **PubPeer · 3** with a teal speech bubble | The lookup returned three comments. Open the discussion directly if its URL is available. |
-| **PubPeer · 0** | The lookup returned an explicit zero for this paper. |
+| **PubPeer · 3** with a teal speech bubble | Three comments were reported for this paper. Click to open the discussion when its URL is known. |
+| **PubPeer · 0** | A source explicitly reported zero comments for this paper. |
 | **PubPeer unavailable** | The request failed or the response contained no usable count for this paper. |
-| **PubPeer ↗** | Lookup is off. Search links work without a key. |
+| **PubPeer ↗** | No count is available locally and API lookup is off. Click to search PubPeer. |
 
 The link falls back to a PubPeer search using the DOI or, if absent, the PMID. The speech bubble indicates discussion activity. It makes no judgment about the paper.
 
-### Optional comment counts
+### Showing comment counts
 
-Search links are the default. To enable counts, expand **Optional comment counts** in the popup and save your own PubPeer endpoint URL, such as `https://pubpeer.com/v3/publications?devkey=YOUR_KEY`. No key is bundled. Select **Use search only** to remove the saved endpoint and turn off lookup.
+**Without a key**, open the article’s discussion on PubPeer. When its heading shows a count, MedPeer matches the DOI or PMID and updates the corresponding PubMed article and search results. You can open either tab first. If the [official PubPeer extension](https://pubpeer.com/extensions) already displays a comment count next to a PMID on PubMed, MedPeer can use that count too.
+
+**For automatic lookup on unseen papers**, expand **Automatic lookup with an API key** in the popup. Save your own [PubPeer API](https://pubpeer.com/integrations) endpoint URL, such as `https://pubpeer.com/v3/publications?devkey=YOUR_KEY`. No key is bundled. Select **Turn off API lookup** to remove the endpoint and return to local counts and search links.
+
+After updating an unpacked extension, reload it at `chrome://extensions` and refresh any PubMed and PubPeer tabs that were already open.
 
 ## Drafting a comment
 
@@ -40,7 +44,8 @@ Search links are the default. To enable counts, expand **Optional comment counts
 ## Data and privacy
 
 - The maintainer prepared [the source CSV](data-src/journals.csv) manually. The build converts it to local JSON. Journal matching sends no data to a server.
-- Display preferences and the optional endpoint URL, including its key, stay in Chrome’s local extension storage. With counts enabled, the worker sends batches of PMIDs to `https://pubpeer.com/` with the extension version and browser name. Counts are cached in memory for up to 30 minutes.
+- For discussions you open, MedPeer keeps the identifiers, discussion URL, count and timestamp in Chrome’s session storage. It reuses these counts for up to 30 minutes. This local feature makes no background web requests and stores no comment bodies or author names.
+- Display preferences and the optional endpoint URL, including its key, stay in Chrome’s local extension storage. With API lookup enabled, the worker sends batches of PMIDs to `https://pubpeer.com/` with the extension version and browser name. API results are cached in memory for up to 30 minutes.
 - Opening PubPeer navigates to the discussion or searches by DOI or PMID. Pending draft transfers use extension session storage for the destination tab. Inserting, dismissing or closing that tab clears the pending draft.
 - The extension runs on `pubmed.ncbi.nlm.nih.gov` and `pubpeer.com`. It has no analytics and stores no PubPeer login credentials.
 
