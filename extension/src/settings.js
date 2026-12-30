@@ -4,7 +4,6 @@ globalThis.MedPeerSettings = Object.freeze({
     showIF: true,
     showJCR: true,
     showCAS: true,
-    pubpeerEndpoint: "",
   }),
 
   isPubPeerUrl(value) {

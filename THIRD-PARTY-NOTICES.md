@@ -13,10 +13,10 @@ The MIT license text is included in `LICENSE`.
 - Repository: https://github.com/PubPeerFoundation/PubPeerBrowserExtensions
 - License: MIT License, Copyright (c) 2019 The PubPeer Foundation
 
-The optional PubPeer lookup request format follows the public web endpoint used
-by the official PubPeer browser extension. No PubPeer credentials or API keys
-are included in this project. PubPeer terms of service apply when using
-PubPeer. Users review and post their own comments on pubpeer.com.
+MedPeer can display counts shown by the separate official PubPeer extension
+on PubMed or by a discussion page you open on PubPeer. PubPeer's terms apply
+to its services. MedPeer is independent of The PubPeer Foundation and does
+not submit comments automatically.
 
 ## Journal data
 

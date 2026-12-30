@@ -9,14 +9,8 @@ body {
 header, section, footer { padding: 12px 17px; }
 section, footer { border-top: 1px solid #e1e6e9; }
 h1, h2, p { margin: 0; }
-h1 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 3px;
-  font-size: 15px;
-  letter-spacing: -.25px;
-}
+header { display: flex; align-items: center; gap: 11px; }
+h1 { font-size: 18px; line-height: 1.25; letter-spacing: -.3px; }
 h2, footer strong { font-size: 13px; }
 p { font-size: 12px; color: #516576; line-height: 1.5; }
 .toggles h2 {
@@ -34,39 +28,10 @@ p { font-size: 12px; color: #516576; line-height: 1.5; }
   cursor: pointer;
 }
 input[type="checkbox"] { margin: 0; width: 16px; height: 16px; accent-color: #136659; cursor: pointer; }
-#companion p { margin-top: 4px; }
-#companion a { color: #14588b; font-weight: 600; text-underline-offset: 2px; }
-#companion a:hover { color: #104771; }
-summary { color: #14588b; padding: 2px 0; margin-top: 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
-summary:hover { text-decoration: underline; }
-details[open] summary { margin-bottom: 6px; }
-form { margin-top: 6px; }
-form label { font-size: 12px; font-weight: 600; }
-input[type="url"] {
-  margin: 4px 0;
-  width: 100%;
-  padding: 7px;
-  border: 1px solid #adbdc6;
-  border-radius: 5px;
-  font-size: 12px;
-}
-.buttons { display: flex; gap: 8px; margin-top: 10px; }
-button {
-  border: 1px solid #14588b;
-  border-radius: 5px;
-  padding: 6px 12px;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  background: #14588b;
-  color: white;
-  cursor: pointer;
-}
-button:hover { background: #104771; }
-#clearEndpoint { color: #214761; border-color: #c3ced6; background: white; }
-#clearEndpoint:hover { background: #eff5f8; }
+.comments p { margin-top: 5px; }
+a { color: #14588b; font-weight: 600; text-underline-offset: 2px; white-space: nowrap; }
+a:hover { color: #104771; }
 :focus-visible { outline: 2px solid #1479ad; outline-offset: 2px; }
-#endpointStatus:not(:empty) { margin-top: 8px; color: #136659; }
-#endpointStatus.error:not(:empty) { color: #a43824; }
 footer { background: #f7f9fa; }
 footer p { margin-top: 3px; }
+footer a { display: inline-block; margin-top: 7px; font-size: 12px; }

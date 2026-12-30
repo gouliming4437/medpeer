@@ -3,13 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Journal Metrics &amp; PubPeer</title>
+    <title>MedPeer – Journal Metrics for PubMed</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
     <header>
-      <h1><img src="icons/icon48.png" width="22" height="22" alt="" />Journal Metrics &amp; PubPeer</h1>
-      <p>Applies to PubMed results and article pages.</p>
+      <img src="icons/icon48.png" width="34" height="34" alt="" />
+      <div>
+        <h1>MedPeer</h1>
+        <p>Journal Metrics for PubMed</p>
+      </div>
     </header>
 
     <section class="toggles">
@@ -19,36 +22,20 @@
       <label>CAS block <input type="checkbox" id="showCAS" /></label>
     </section>
 
-    <section>
+    <section class="comments">
       <h2>PubPeer comments</h2>
-      <div id="companion" hidden>
-        <p>For automatic counts without an API key, use MedPeer with the
-          <a href="https://chromewebstore.google.com/detail/pubpeer/fmcdfigcdfkdghdklblbbpacikcchbbh"
-             target="_blank" rel="noopener noreferrer">official PubPeer extension</a>.
-          Refresh PubMed after installing.</p>
-        <p>Or open a discussion to check its count.</p>
-      </div>
-      <p id="mode" role="status"></p>
-      <details>
-        <summary>Automatic lookup with an API key</summary>
-        <p>API lookup sends article PMIDs to PubPeer.</p>
-        <form id="endpointForm">
-          <label for="pubpeerEndpoint">PubPeer endpoint URL</label>
-          <input type="url" id="pubpeerEndpoint" autocomplete="off" spellcheck="false"
-                 placeholder="https://pubpeer.com/v3/publications" aria-describedby="hint" />
-          <p id="hint">Include your API key in the URL.</p>
-          <div class="buttons">
-            <button type="submit" id="saveEndpoint">Save</button>
-            <button type="button" id="clearEndpoint">Turn off API lookup</button>
-          </div>
-          <p id="endpointStatus" role="status"></p>
-        </form>
-      </details>
+      <p>For automatic counts, use MedPeer with the
+        <a href="https://chromewebstore.google.com/detail/pubpeer/fmcdfigcdfkdghdklblbbpacikcchbbh"
+           target="_blank" rel="noopener noreferrer">official PubPeer extension</a>.
+        Refresh PubMed after installing.</p>
+      <p>Or open a discussion on PubPeer. MedPeer matches its count to the paper on this device.</p>
     </section>
 
     <footer>
       <strong id="dataVersion">Journal data</strong>
       <p id="years"></p>
+      <a href="https://github.com/gouliming4437/medpeer/blob/main/PRIVACY.md"
+         target="_blank" rel="noopener noreferrer">Privacy policy</a>
     </footer>
     <script src="src/settings.js"></script>
     <script src="popup.js"></script>

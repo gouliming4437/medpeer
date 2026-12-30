@@ -1,99 +1,12 @@
-/* Optional PubPeer comment counts. A missing result is unknown, never a zero. */
+/* Local discussion counts and per-tab draft transfers. */
 importScripts("src/settings.js");
 
 const CACHE_TTL_MS = 30 * 60 * 1000;
-let peerCache = new Map();
 
-chrome.storage.onChanged.addListener((changes, area) => {
-  // Detach the old map so late responses cannot populate the new cache.
-  if (area === "local" && changes.pubpeerEndpoint) peerCache = new Map();
+// Older builds saved the full URL, which could include a key. Never read it.
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === "update") return chrome.storage.local.remove("pubpeerEndpoint");
 });
-
-function parseCount(value) {
-  if (typeof value === "string" && /^\d+$/.test(value.trim())) value = Number(value);
-  return Number.isSafeInteger(value) && value >= 0 ? value : null;
-}
-
-function indexFeedback(payload) {
-  if (!payload || payload.error || payload.success === false || payload.ok === false) return null;
-  const entries = Array.isArray(payload) ? payload : payload.feedbacks;
-  if (!Array.isArray(entries)) return null;
-
-  const index = new Map();
-  for (const entry of entries) {
-    if (!entry || entry.error) continue;
-    const count = parseCount(entry.total_comments ?? entry.totalComments);
-    if (count === null) continue;
-    const url = MedPeerSettings.publicationUrl(entry.url);
-    const users = Array.isArray(entry.users) ? entry.users.join(", ") : String(entry.users || "");
-    const result = { count, url, users };
-    for (const id of [entry.id, entry.pmid, entry.doi, entry.DOI]) {
-      const key = String(id ?? "").trim().toLowerCase();
-      if (key) index.set(key, result);
-    }
-  }
-  return index;
-}
-
-async function lookupPubPeer(items) {
-  const cache = peerCache;
-  const stored = await chrome.storage.local.get({ pubpeerEndpoint: "" });
-  const endpoint = String(stored.pubpeerEndpoint || "").trim();
-  if (!endpoint) return { ok: false, error: "no-endpoint" };
-  if (!MedPeerSettings.isPubPeerUrl(endpoint)) return { ok: false, error: "invalid-endpoint" };
-
-  const results = {};
-  const missing = new Map();
-  for (const item of items) {
-    const pmid = String(item.pmid || "").trim();
-    if (!/^\d+$/.test(pmid)) continue;
-    const cached = cache.get(pmid);
-    if (cached && cached.endpoint === endpoint && Date.now() - cached.ts < CACHE_TTL_MS) {
-      results[pmid] = cached.value;
-    } else {
-      missing.set(pmid, String(item.doi || "").trim().toLowerCase());
-    }
-  }
-  if (!missing.size) return { ok: true, results };
-
-  // Preserve known hits if the network request for the remaining articles fails.
-  const failure = (error) => ({ ok: false, error, results });
-  let response;
-  try {
-    response = await fetch(endpoint, {
-      method: "POST",
-      credentials: "omit",
-      redirect: "error",
-      signal: AbortSignal.timeout(12000),
-      headers: { "Content-Type": "application/json;charset=UTF-8" },
-      body: JSON.stringify({
-        version: chrome.runtime.getManifest().version,
-        browser: "Chrome",
-        urls: [],
-        pmids: [...missing.keys()],
-      }),
-    });
-  } catch {
-    return failure("network-error");
-  }
-  if (!response.ok) return failure(`http-${response.status}`);
-
-  let index;
-  try {
-    index = indexFeedback(await response.json());
-  } catch {
-    return failure("invalid-json");
-  }
-  if (!index) return failure("invalid-response");
-
-  for (const [pmid, doi] of missing) {
-    const value = index.get(pmid) || index.get(doi);
-    if (!value) continue;
-    results[pmid] = value;
-    cache.set(pmid, { endpoint, ts: Date.now(), value });
-  }
-  return { ok: true, results };
-}
 
 // A count seen on a publication the reader opens can be reused locally. Session
 // storage survives worker suspension. Keep private and regular windows separate.
@@ -108,9 +21,11 @@ function pageKeys(article, sender) {
 
 async function rememberPage(message, sender) {
   const url = MedPeerSettings.publicationUrl(sender.url);
-  const count = parseCount(message.count);
+  const count = message.count;
   const keys = pageKeys(message, sender);
-  if (!url || !sender.tab || count === null || !keys.length) return { ok: false };
+  if (!url || !sender.tab || !Number.isSafeInteger(count) || count < 0 || !keys.length) {
+    return { ok: false };
+  }
 
   const value = {
     count, url, ts: Date.now(), doi: MedPeerSettings.doi(message.doi),
@@ -192,9 +107,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
     case "pubpeer:read-counts":
       result = readPageCounts(message.items, sender);
-      break;
-    case "pubpeer:lookup":
-      result = lookupPubPeer(Array.isArray(message.items) ? message.items : []);
       break;
     case "pubpeer:open-draft":
       result = openDraft(message.draft, sender);

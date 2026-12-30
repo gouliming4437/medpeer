@@ -50,7 +50,7 @@ function encodePng(size, pixels) {
   ]);
 }
 
-function makeIcon(size) {
+function drawIcon(size) {
   const pixels = [];
   const blue = [11, 92, 173];
   const white = [255, 255, 255];
@@ -91,7 +91,15 @@ function makeIcon(size) {
     }
     pixels.push(row);
   }
-  return encodePng(size, pixels);
+  return pixels;
+}
+
+function makeIcon(size) {
+  if (size !== 128) return encodePng(size, drawIcon(size));
+  // The Chrome Web Store uses a 96 px square mark with 16 px of clear space.
+  const canvas = Array.from({ length: size }, () => Buffer.alloc(size * 4));
+  drawIcon(96).forEach((row, index) => row.copy(canvas[index + 16], 16 * 4));
+  return encodePng(size, canvas);
 }
 
 await mkdir(outDir, { recursive: true });

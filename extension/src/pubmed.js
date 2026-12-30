@@ -9,9 +9,6 @@
   let matcher = null;
   let dataMeta = null;
   let scanTimer = null;
-  let peerTimer = null;
-  const peerQueue = new Map();
-  let endpointGeneration = 0;
 
   function textOf(el) {
     return el && el.textContent ? el.textContent.trim() : "";
@@ -40,7 +37,7 @@
         matcher = window.JournalMatcher.createMatcher(payload);
       })
       .catch((err) => {
-        console.error("[Journal Metrics] Failed to load journal data", err);
+        console.error("[MedPeer] Failed to load journal data", err);
         matcher = null;
       });
   }
@@ -171,43 +168,25 @@
     row.prepend(group);
   }
 
-  function renderPeer(item, link, state, result) {
+  function displayPeer(item, link) {
+    const result = item.pageCount || item.inlineCount;
     const count = result?.count;
-    item.discussionUrl = count > 0 && result.url ? result.url : "";
+    item.discussionUrl = count > 0 ? result.url : "";
     link.href = item.discussionUrl || searchUrlFor(item);
-    link.dataset.state = state;
-    link.className = "jm-peer-link";
-    if (state === "positive" || state === "zero") {
+    link.classList.toggle("jm-peer-has", count > 0);
+    if (result) {
+      link.dataset.state = count === 0 ? "zero" : "positive";
       link.textContent = `PubPeer · ${count}`;
-      const author = count && result.users ? " by " + result.users : "";
-      link.title = `${count} ${count === 1 ? "comment" : "comments"} on PubPeer${author}`;
+      link.title = `${count} ${count === 1 ? "comment" : "comments"} on PubPeer`;
       if (count > 0) {
-        link.classList.add("jm-peer-has");
         link.prepend(icon("M5 3h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H9l-5 3v-3a3 3 0 0 1-2-3V6a3 3 0 0 1 3-3Z M6 8h8 M6 11h5"));
       }
-    } else if (state === "loading") {
-      link.textContent = "PubPeer …";
-      link.title = "Checking PubPeer for comments";
-    } else if (state === "unavailable") {
-      link.textContent = "PubPeer ";
-      const detail = document.createElement("span");
-      detail.textContent = "unavailable";
-      link.appendChild(detail);
-      link.title = "Comment count unavailable. Search PubPeer for this article.";
     } else {
+      link.dataset.state = "search";
       link.textContent = "PubPeer ↗";
       link.title = "Open the matching PubPeer discussion to show its comment count";
     }
     link.setAttribute("aria-label", link.title + " · PMID " + item.pmid);
-  }
-
-  function displayPeer(item, link) {
-    const result = item.pageCount || item.inlineCount || item.apiCount;
-    if (result) {
-      renderPeer(item, link, result.count === 0 ? "zero" : "positive", result);
-    } else {
-      renderPeer(item, link, item.pending ? "loading" : options.pubpeerEndpoint ? "unavailable" : "off");
-    }
   }
 
   // Reading session counts is entirely local and never initiates an API request.
@@ -252,39 +231,6 @@
     }
   }
 
-  function queuePeer(item, link) {
-    item.apiCount = null;
-    item.pending = Boolean(options.pubpeerEndpoint);
-    displayPeer(item, link);
-    if (!item.pending) return;
-    peerQueue.set(link, item);
-    if (!peerTimer) peerTimer = setTimeout(flushPeerQueue, 80);
-  }
-
-  async function flushPeerQueue() {
-    peerTimer = null;
-    const generation = endpointGeneration;
-    const batch = [...peerQueue].filter(([link]) => link.isConnected);
-    peerQueue.clear();
-    if (!batch.length) return;
-    const items = batch.map(([, { pmid, doi }]) => ({ pmid, doi }));
-    let response;
-    try {
-      response = await chrome.runtime.sendMessage({ type: "pubpeer:lookup", items });
-    } catch {
-      // Extension reloads and interrupted requests leave the search link available.
-    }
-    if (generation !== endpointGeneration) return;
-    for (const [link, item] of batch) {
-      if (!link.isConnected) continue;
-      const result = response?.results?.[item.pmid];
-      const count = result?.count;
-      item.pending = false;
-      item.apiCount = Number.isSafeInteger(count) && count >= 0 ? result : null;
-      displayPeer(item, link);
-    }
-  }
-
   function setDraftLabel(button, item) {
     const label = drafts.has(item.pmid) ? "Resume" : "Draft";
     button.replaceChildren(icon("M3 17l4-1 10-10a2.1 2.1 0 0 0-3-3L4 13zM12 5l3 3"), label);
@@ -303,7 +249,8 @@
     const link = document.createElement("a");
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    queuePeer(item, link);
+    link.className = "jm-peer-link";
+    displayPeer(item, link);
     const button = document.createElement("button");
     button.type = "button";
     button.className = "jm-btn";
@@ -479,18 +426,9 @@
       if (!keys.length) return;
       for (const key of keys) options[key] = changes[key].newValue ?? DEFAULTS[key];
 
-      const endpointChanged = keys.includes("pubpeerEndpoint");
-      if (endpointChanged) {
-        endpointGeneration++;
-        clearTimeout(peerTimer);
-        peerTimer = null;
-        peerQueue.clear();
-      }
       document.querySelectorAll(".jm-row").forEach(row => {
         const entry = rows.get(row);
-        if (!entry) return;
-        if (endpointChanged) queuePeer(entry.item, entry.link);
-        if (keys.some(key => key.startsWith("show"))) renderMetrics(row, entry.metrics);
+        if (entry) renderMetrics(row, entry.metrics);
       });
     });
   }

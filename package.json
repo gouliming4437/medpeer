@@ -1,9 +1,9 @@
 {
-  "name": "journal-metrics-pubpeer",
-  "version": "0.2.2",
+  "name": "medpeer",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
-  "description": "Chrome extension: journal metrics on PubMed + PubPeer comment links",
+  "description": "See journal metrics on PubMed, find PubPeer discussions and draft a comment to review before posting.",
   "scripts": {
     "build:data": "node scripts/build-data.mjs",
     "build:icons": "node scripts/build-icons.mjs",

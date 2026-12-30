@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Package extension/ into dist/journal-metrics-pubpeer-<version>.zip */
+/* Package extension/ into dist/medpeer-<version>.zip */
 import { mkdir, readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -15,7 +15,7 @@ const outDir = path.join(root, "dist");
 await mkdir(outDir, { recursive: true });
 const outFile = path.join(
   outDir,
-  `journal-metrics-pubpeer-${manifest.version}.zip`
+  `medpeer-${manifest.version}.zip`
 );
 try {
   execFileSync("rm", ["-f", outFile]);
