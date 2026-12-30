@@ -15,9 +15,9 @@
 
   function showMode(value) {
     input.value = value;
-    byId("mode").textContent = !value
-      ? "Open a PubPeer discussion to see its count on the matching PubMed article."
-      : isPubPeerUrl(value) ? "Automatic lookup configured" : "Check your endpoint URL";
+    byId("companion").hidden = Boolean(value);
+    byId("mode").textContent = !value ? "" :
+      isPubPeerUrl(value) ? "API lookup configured" : "Check your endpoint URL";
     byId("clearEndpoint").hidden = !value;
   }
 
@@ -35,7 +35,7 @@
     try {
       await chrome.storage.local.set({ pubpeerEndpoint: value });
       showMode(value);
-      feedback(value ? "Endpoint saved." : "Automatic lookup is off.");
+      feedback(value ? "Endpoint saved." : "API lookup is off.");
     } catch {
       feedback("Couldn’t save the setting. Try again.", true);
     }

@@ -13,6 +13,8 @@ MedPeer adds journal metrics and a PubPeer link to PubMed search results and art
 
 The repository includes the built data and icons. You can use the extension without installing Node.js.
 
+**Recommended for automatic comment counts** — Install the [official PubPeer extension from The PubPeer Foundation](https://chromewebstore.google.com/detail/pubpeer/fmcdfigcdfkdghdklblbbpacikcchbbh) alongside MedPeer. Enable both extensions and refresh open PubMed tabs. MedPeer can then show the counts PubPeer displays next to matching articles, with no API key to configure.
+
 ## Reading a citation
 
 Use the extension popup to show or hide impact factor (IF), Journal Citation Reports quartile (JCR Q1–Q4), and Chinese Academy of Sciences block (CAS C1–C4). Hover over a metric to see the matched journal and data year.
@@ -28,9 +30,9 @@ The link falls back to a PubPeer search using the DOI or, if absent, the PMID. T
 
 ### Showing comment counts
 
-**Without a key**, open the article’s discussion on PubPeer. When its heading shows a count, MedPeer matches the DOI or PMID and updates the corresponding PubMed article and search results. You can open either tab first. If the [official PubPeer extension](https://pubpeer.com/extensions) already displays a comment count next to a PMID on PubMed, MedPeer can use that count too.
+**Using MedPeer alone** — The official extension is optional. Open the paper’s discussion on PubPeer and MedPeer will match its DOI or PMID to update the article and search results. You can open either tab first. If you see **PubPeer ↗**, the count is unknown. Only an explicit zero appears as **PubPeer · 0**.
 
-**For automatic lookup on unseen papers**, expand **Automatic lookup with an API key** in the popup. Save your own [PubPeer API](https://pubpeer.com/integrations) endpoint URL, such as `https://pubpeer.com/v3/publications?devkey=YOUR_KEY`. No key is bundled. Select **Turn off API lookup** to remove the endpoint and return to local counts and search links.
+**If you have a PubPeer API key**, expand **Automatic lookup with an API key** in the popup. Save your own [PubPeer API](https://pubpeer.com/integrations) endpoint URL, such as `https://pubpeer.com/v3/publications?devkey=YOUR_KEY`. No key is bundled. Select **Turn off API lookup** to remove the endpoint and return to local counts and search links.
 
 After updating an unpacked extension, reload it at `chrome://extensions` and refresh any PubMed and PubPeer tabs that were already open.
 

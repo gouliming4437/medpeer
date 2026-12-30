@@ -6,7 +6,7 @@ body {
   background: white;
   font: 13.5px/1.45 "Avenir Next", "Helvetica Neue", sans-serif;
 }
-header, section, footer { padding: 15px 17px; }
+header, section, footer { padding: 12px 17px; }
 section, footer { border-top: 1px solid #e1e6e9; }
 h1, h2, p { margin: 0; }
 h1 {
@@ -34,10 +34,13 @@ p { font-size: 12px; color: #516576; line-height: 1.5; }
   cursor: pointer;
 }
 input[type="checkbox"] { margin: 0; width: 16px; height: 16px; accent-color: #136659; cursor: pointer; }
+#companion p { margin-top: 4px; }
+#companion a { color: #14588b; font-weight: 600; text-underline-offset: 2px; }
+#companion a:hover { color: #104771; }
 summary { color: #14588b; padding: 2px 0; margin-top: 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
 summary:hover { text-decoration: underline; }
 details[open] summary { margin-bottom: 6px; }
-form { margin-top: 10px; }
+form { margin-top: 6px; }
 form label { font-size: 12px; font-weight: 600; }
 input[type="url"] {
   margin: 4px 0;

@@ -20,16 +20,23 @@
     </section>
 
     <section>
-      <h2>PubPeer</h2>
-      <p id="mode">Open a PubPeer discussion to see its count on the matching PubMed article.</p>
+      <h2>PubPeer comments</h2>
+      <div id="companion" hidden>
+        <p>For automatic counts without an API key, use MedPeer with the
+          <a href="https://chromewebstore.google.com/detail/pubpeer/fmcdfigcdfkdghdklblbbpacikcchbbh"
+             target="_blank" rel="noopener noreferrer">official PubPeer extension</a>.
+          Refresh PubMed after installing.</p>
+        <p>Or open a discussion to check its count.</p>
+      </div>
+      <p id="mode" role="status"></p>
       <details>
         <summary>Automatic lookup with an API key</summary>
-        <p>Automatic lookup sends article PMIDs to PubPeer. Journal matching stays on this device.</p>
+        <p>API lookup sends article PMIDs to PubPeer.</p>
         <form id="endpointForm">
           <label for="pubpeerEndpoint">PubPeer endpoint URL</label>
           <input type="url" id="pubpeerEndpoint" autocomplete="off" spellcheck="false"
                  placeholder="https://pubpeer.com/v3/publications" aria-describedby="hint" />
-          <p id="hint">Enter the full URL with your key. Leave blank for local counts and search links.</p>
+          <p id="hint">Include your API key in the URL.</p>
           <div class="buttons">
             <button type="submit" id="saveEndpoint">Save</button>
             <button type="button" id="clearEndpoint">Turn off API lookup</button>
